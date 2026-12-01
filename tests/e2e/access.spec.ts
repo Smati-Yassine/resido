@@ -24,7 +24,8 @@ test("a read-only member sees the residence and can change nothing", async ({ pa
     await page.locator("input[name=email]").fill(email);
     await page.getByRole("button", { name: "Ajouter un membre", exact: true }).click();
     await expectToast(page);
-    await expect(page.getByText(email)).toBeVisible();
+    // The member list's line — the toast names the email too.
+    await expect(page.getByText(email, { exact: true })).toBeVisible();
   });
 
   const reader = await register(browser, email);
