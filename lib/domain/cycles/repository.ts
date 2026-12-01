@@ -236,7 +236,9 @@ export async function deleteCycleCascade(organizationId: string, cycle: Cycle, s
   const org = toObjectId(organizationId);
   const id = toObjectId(cycle.id);
   await db.collection(COLLECTIONS.assessments).deleteMany({ organizationId: org, cycleId: id }, { session });
-  await db.collection(COLLECTIONS.payments).deleteMany({ organizationId: org, "allocations.cycleId": id }, { session });
+  await db
+    .collection(COLLECTIONS.payments)
+    .deleteMany({ organizationId: org, $or: [{ cycleId: id }, { "allocations.cycleId": id }] }, { session });
   await db.collection(COLLECTIONS.expenses).deleteMany({ organizationId: org, cycleId: id }, { session });
   const cycles = await collection();
   await cycles.deleteOne({ _id: id, organizationId: org }, { session });

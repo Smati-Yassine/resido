@@ -100,7 +100,7 @@ export const RESIDENCE_COLUMNS = {
     number: col("N°", "No.", 8),
     date: col("Date", "Date", 12, "date"),
     cycles: col("Cycle(s)", "Cycle(s)", 16),
-    collectedIn: col("Saisi en", "Entered in", 14),
+    collectedIn: col("Encaissé en", "Collected in", 14),
     lots: col("Lots", "Units", 24),
     payer: col("Payeur", "Payer", 24),
     payerRef: col("Réf. payeur", "Payer ref", 10),

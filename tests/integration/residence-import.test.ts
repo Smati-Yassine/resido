@@ -19,8 +19,8 @@ setupTestDb();
 /**
  * A residence with some history: a closed cycle with co-owned and partly
  * paid lots, a payment across two lots, an expense; an open cycle carrying
- * its balance over, paid into — arrears of the closed one too (2026 income);
- * and a draft cycle after it.
+ * its balance over, paid into — arrears of the closed one too; and a draft
+ * cycle after it.
  */
 async function residenceWithHistory() {
   const base = await residenceWithOpenCycle();
@@ -176,8 +176,8 @@ describe("residence export and import", () => {
       ["2027", "OPEN", true],
       ["2028", "DRAFT", false],
     ]);
-    // 1250.500 collected in 2026, and 100 of its arrears paid from 2027 − 300.250 spent.
-    expect(plan.cycles[1].openingMillimes).toBe(1_050_250);
+    // 1250.500 collected − 300.250 spent in 2026.
+    expect(plan.cycles[1].openingMillimes).toBe(950_250);
   });
 
   it("imports nothing from a file with problems, and says where they are", async () => {

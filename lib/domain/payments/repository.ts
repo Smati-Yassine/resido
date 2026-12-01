@@ -116,7 +116,7 @@ export async function findPaymentById(organizationId: string, id: string): Promi
   return doc ? toDomain(doc) : null;
 }
 
-/** COMPLETED payments with at least one allocation in the cycle (arrears paid later too), newest first. */
+/** COMPLETED payments collected in the cycle (older ones: with an allocation in it), newest first. */
 export async function listPaymentsForCycle(organizationId: string, cycleId: string): Promise<Payment[]> {
   const docs = await (
     await collection()
@@ -124,19 +124,20 @@ export async function listPaymentsForCycle(organizationId: string, cycleId: stri
     .find({
       organizationId: toObjectId(organizationId),
       status: "COMPLETED",
-      "allocations.cycleId": toObjectId(cycleId),
+      $or: [{ cycleId: toObjectId(cycleId) }, { cycleId: { $in: [null] }, "allocations.cycleId": toObjectId(cycleId) }],
     })
     .sort({ date: -1, _id: -1 })
     .toArray();
   return docs.map(toDomain);
 }
 
-/** Every payment a cycle's deletion takes with it: those paying one of its charges. */
+/** Every payment a cycle's deletion takes with it: collected in it, or paying one of its charges. */
 export async function listPaymentsTouchingCycle(organizationId: string, cycleId: string): Promise<Payment[]> {
+  const id = toObjectId(cycleId);
   const docs = await (
     await collection()
   )
-    .find({ organizationId: toObjectId(organizationId), "allocations.cycleId": toObjectId(cycleId) })
+    .find({ organizationId: toObjectId(organizationId), $or: [{ cycleId: id }, { "allocations.cycleId": id }] })
     .toArray();
   return docs.map(toDomain);
 }
@@ -165,15 +166,26 @@ export async function sumCompletedPaymentsByCycle(organizationId: string): Promi
   )
     .aggregate<{ _id: ObjectId; total: number }>([
       { $match: { organizationId: toObjectId(organizationId), status: "COMPLETED" } },
-      // Each allocation in its charge's cycle — arrears paid later still count where they were billed.
-      { $unwind: "$allocations" },
-      { $group: { _id: "$allocations.cycleId", total: { $sum: "$allocations.amountMillimes" } } },
+      // The whole payment in the cycle it was collected in; older payments, each allocation in its own.
+      {
+        $project: {
+          parts: {
+            $cond: [
+              { $ifNull: ["$cycleId", false] },
+              [{ cycleId: "$cycleId", amountMillimes: "$amountMillimes" }],
+              "$allocations",
+            ],
+          },
+        },
+      },
+      { $unwind: "$parts" },
+      { $group: { _id: "$parts.cycleId", total: { $sum: "$parts.amountMillimes" } } },
     ])
     .toArray();
   return new Map(result.map((r) => [fromObjectId(r._id), r.total]));
 }
 
-/** Rewrites a COMPLETED payment's content (edit). Null if it is no longer COMPLETED. */
+/** Rewrites a COMPLETED payment's content (edit) — it stays in the cycle it was collected in. Null if it is no longer COMPLETED. */
 export async function replacePaymentContent(
   organizationId: string,
   paymentId: string,

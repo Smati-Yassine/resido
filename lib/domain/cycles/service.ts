@@ -253,9 +253,9 @@ export async function reopenCycle(
 }
 
 /**
- * Permanently deletes a cycle of any status, with its assessments, the
- * payments on its charges and its expenses. A later cycle keeps the opening
- * balance it already carried over — deleting history does not rewrite the present.
+ * Permanently deletes a cycle of any status, with its assessments, payments
+ * (those collected in it too) and expenses. A later cycle keeps the opening balance it already carried
+ * over — deleting history does not rewrite the present.
  */
 export async function deleteCycle(
   session: AuthorizedSession,
@@ -271,7 +271,7 @@ export async function deleteCycle(
   const cycle = await repo.findCycleById(organizationId, parsed.data.cycleId);
   if (!cycle) return { ok: false, code: "NOT_FOUND", message: "Cycle not found" };
 
-  // Its payments go with it: what they also paid on other cycles' charges is owed again.
+  // Its payments go with it: what they paid on other cycles' charges (arrears, or charges paid here) is owed again.
   const gone = (await listPaymentsTouchingCycle(organizationId, cycle.id)).filter((p) => p.status === "COMPLETED");
   await withTransaction(async (dbSession) => {
     for (const payment of gone) {

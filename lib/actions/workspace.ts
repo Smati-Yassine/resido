@@ -157,7 +157,7 @@ export async function recordPaymentAction(_: ActionResult | null, formData: Form
       : await payments.recordPayment(session, residenceId, {
           ...content,
           idempotencyKey: field(formData, "idempotencyKey"),
-          // The cycle on screen, for the record; the money counts in each charge's cycle.
+          // Collected in the cycle on screen: arrears paid now count in its treasury.
           cycleId: field(formData, "cycleId") || undefined,
         });
     if (!result.ok) {

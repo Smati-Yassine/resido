@@ -47,7 +47,7 @@ export function PaymentsTable({
         {canChange && <span />}
       </div>
       {payments.map((p) => {
-        // What it paid on this cycle's charges — arrears paid from a later cycle too.
+        // Collected in this cycle: every charge it paid, arrears of earlier cycles too.
         const allocations = allocationsInCycle(p, cycleId);
         return (
           <div key={p.id} className={`data-row ${grid}`}>

@@ -103,7 +103,7 @@ export interface ImportPlan {
     payer: string | null;
     owner: number | null;
     allocations: { charge: number; amountMillimes: Millimes }[];
-    /** The cycle it was entered from, for the record; null when the file does not say. */
+    /** The cycle the money was collected in; null: each allocation counts in its charge's cycle. */
     collectedIn: number | null;
   }[];
   expenses: { cycle: number; date: Date; label: string; reference: string | null; amountMillimes: Millimes }[];
@@ -622,7 +622,8 @@ export async function parseResidenceWorkbook(file: Buffer | ArrayBuffer): Promis
   const income = new Map<number, number>();
   for (const p of plan.payments) {
     for (const a of p.allocations) {
-      const cycle = plan.charges[a.charge].cycle;
+      // In the cycle it was collected in; older payments, in each charge's cycle.
+      const cycle = p.collectedIn ?? plan.charges[a.charge].cycle;
       income.set(cycle, (income.get(cycle) ?? 0) + a.amountMillimes);
     }
   }
@@ -722,7 +723,8 @@ export async function writeImportPlan(
     for (const p of plan.payments) {
       for (const a of p.allocations) {
         paid[a.charge] += a.amountMillimes;
-        income[plan.charges[a.charge].cycle] += a.amountMillimes;
+        // Counted in the cycle it was collected in; older payments, in each charge's cycle.
+        income[p.collectedIn ?? plan.charges[a.charge].cycle] += a.amountMillimes;
       }
     }
     const spent = plan.cycles.map(() => 0);
