@@ -29,6 +29,8 @@ export interface OwnerItem {
   phone: string | null;
   lots: OwnerLot[];
   chargedMillimes: number;
+  /** Still owed on earlier cycles by their lots, on top of the charges. */
+  arrearsMillimes: number;
   paidMillimes: number;
 }
 
@@ -59,7 +61,7 @@ export function OwnersBoard({
   const [filter, setFilter] = useState<Filter>("ALL");
   const [query, setQuery] = useState("");
 
-  const due = (o: OwnerItem) => o.chargedMillimes - o.paidMillimes;
+  const due = (o: OwnerItem) => o.chargedMillimes - o.paidMillimes + o.arrearsMillimes;
   const owing = owners.filter((o) => due(o) > 0);
   const q = fold(query.trim());
   const shown = owners.filter(

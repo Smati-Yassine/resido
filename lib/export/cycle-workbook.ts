@@ -48,6 +48,7 @@ const LOT_COLS = [
   col("Propriétaire(s)", "Owner(s)", 28),
   col("Téléphone(s)", "Phone(s)", 22),
   col("Charge", "Charge", 14, "money"),
+  col("Arriérés", "Arrears", 14, "money"),
   col("Payé", "Paid", 14, "money"),
   col("Reste", "Left to pay", 14, "money"),
   col("Statut", "Status", 12),
@@ -74,14 +75,17 @@ export async function buildCycleWorkbook(ctx: ExportCtx, data: PrintData, doc: E
     addTable(workbook, { name: NAMES[sheet][locale], caption, columns, rows, currency, locale, total });
 
   const lots = data.byBloc.flatMap((b) => b.lots.map((l) => ({ ...l, bloc: b.name || ctx.t.noBloc })));
+  // Left to pay: the cycle's charge and the arrears carried into it, less what is paid.
+  const owedOf = (l: (typeof lots)[number]) => l.chargeMillimes + l.arrearsMillimes - l.paidMillimes;
   const lotRow = (l: (typeof lots)[number]): Cell[] => [
     l.bloc,
     l.code,
     l.owners,
     l.phones,
     units(l.chargeMillimes),
+    units(l.arrearsMillimes),
     units(l.paidMillimes),
-    units(l.chargeMillimes - l.paidMillimes),
+    units(owedOf(l)),
     word(l.status),
   ];
 
@@ -150,9 +154,9 @@ export async function buildCycleWorkbook(ctx: ExportCtx, data: PrintData, doc: E
           LOT_COLS,
           lots
             .filter((l) => l.status === "PARTIAL" || l.status === "UNPAID")
-            .sort((a, b) => b.chargeMillimes - b.paidMillimes - (a.chargeMillimes - a.paidMillimes))
+            .sort((a, b) => owedOf(b) - owedOf(a))
             .map(lotRow),
-          [4, 5, 6],
+          [4, 5, 6, 7],
         );
         break;
       case "flows":

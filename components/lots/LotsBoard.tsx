@@ -22,9 +22,9 @@ export interface LotItem {
   blocId: string | null;
   blocName: string;
   ownerName: string | null;
-  /** What the cycle bills the lot, arrears of earlier cycles included — its annual charge outside a billed cycle. */
+  /** What the cycle bills the lot — its annual charge outside a billed cycle. */
   chargeMillimes: number;
-  /** The part of `chargeMillimes` carried over unpaid from earlier cycles. */
+  /** Still owed on earlier cycles, carried over: owed on top of the charge. */
   arrearsMillimes: number;
   /** Null outside a billed cycle (nothing is paid in a draft). */
   paidMillimes: number | null;
@@ -131,7 +131,7 @@ export function LotsBoard({
             {canEdit && <span />}
           </div>
           {shown.map((lot) => {
-            const left = lot.chargeMillimes - (lot.paidMillimes ?? 0);
+            const left = lot.chargeMillimes - (lot.paidMillimes ?? 0) + lot.arrearsMillimes;
             return (
               <div key={lot.id} className={`data-row ${grid}`}>
                 <span className="cell-lead min-w-0">
@@ -155,7 +155,7 @@ export function LotsBoard({
                   {formatMoney(lot.chargeMillimes, currency)}
                   {lot.arrearsMillimes > 0 && (
                     <span className="block text-xs font-semibold text-neg">
-                      {interpolate(t.arrearsIncluded, { amount: formatAmount(lot.arrearsMillimes, currency) })}
+                      {interpolate(t.arrearsPlus, { amount: formatAmount(lot.arrearsMillimes, currency) })}
                     </span>
                   )}
                 </span>
@@ -170,7 +170,9 @@ export function LotsBoard({
                     <span className="bar bar-stack-sm block w-full max-w-[110px]">
                       <span
                         className="bar-fill bar-fill-pos block"
-                        style={{ width: `${percent(lot.paidMillimes ?? 0, lot.chargeMillimes)}%` }}
+                        style={{
+                          width: `${percent(lot.paidMillimes ?? 0, lot.chargeMillimes + lot.arrearsMillimes)}%`,
+                        }}
                       />
                     </span>
                   </span>

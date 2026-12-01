@@ -153,9 +153,18 @@ function methodsFigure(ctx: PdfCtx, data: PrintData, flex: number): Figure {
 /* ---------- Lots and owners ---------- */
 
 type LotItem =
-  | { kind: "group"; key: string; name: string; count: number; charge: number; paid: number; more?: boolean }
+  | {
+      kind: "group";
+      key: string;
+      name: string;
+      count: number;
+      charge: number;
+      arrears: number;
+      paid: number;
+      more?: boolean;
+    }
   | { kind: "row"; key: string; lot: PrintLot }
-  | { kind: "total"; key: string; count: number; charge: number; paid: number };
+  | { kind: "total"; key: string; count: number; charge: number; arrears: number; paid: number };
 
 /**
  * Every lot by bloc on one page: owners, phones, what it owes and how it paid,
@@ -166,8 +175,11 @@ export function PropertyPages({ ctx, data, title }: { ctx: PdfCtx; data: PrintDa
   const billed = data.property.billed;
   const sum = (lots: PrintLot[]) => ({
     charge: lots.reduce((n, l) => n + l.chargeMillimes, 0),
+    arrears: lots.reduce((n, l) => n + l.arrearsMillimes, 0),
     paid: lots.reduce((n, l) => n + l.paidMillimes, 0),
   });
+  // Left to pay: the cycle's charge and the arrears carried into it, less what is paid.
+  const left = (s: { charge: number; arrears: number; paid: number }) => s.charge + s.arrears - s.paid;
   const all = data.byBloc.flatMap((b) => b.lots);
   const items: LotItem[] = [
     ...data.byBloc.flatMap((bloc, b): LotItem[] => [
@@ -196,7 +208,7 @@ export function PropertyPages({ ctx, data, title }: { ctx: PdfCtx; data: PrintDa
         },
         { label: t.kpiExpected, value: money(ctx, whole.charge), unit, accent: C.primary },
         { label: t.kpiCollected, value: money(ctx, whole.paid), unit, accent: C.olive },
-        { label: t.kpiOutstanding, value: money(ctx, whole.charge - whole.paid), unit, accent: C.ochre },
+        { label: t.kpiOutstanding, value: money(ctx, left(whole)), unit, accent: C.ochre },
         {
           label: t.kpiRate,
           value: `${percent(whole.paid, whole.charge)}`,
@@ -244,6 +256,7 @@ export function PropertyPages({ ctx, data, title }: { ctx: PdfCtx; data: PrintDa
               { label: t.ownersLabel, flex: 2 },
               { label: t.colPhone, width: 76 },
               { label: t.colCharge, width: 54, align: "right" },
+              { label: t.colArrears, width: 54, align: "right" },
               { label: t.colPaid, width: 54, align: "right" },
               { label: t.colRemaining, width: 54, align: "right" },
               { label: t.colStatus, width: 42, align: "center" },
@@ -265,8 +278,8 @@ export function PropertyPages({ ctx, data, title }: { ctx: PdfCtx; data: PrintDa
       const span = compact ? 2 : 3;
       if (item.kind === "row") {
         const l = item.lot;
-        const owed = l.chargeMillimes - l.paidMillimes;
-        const left = (
+        const owed = l.chargeMillimes + l.arrearsMillimes - l.paidMillimes;
+        const remaining = (
           <Text key="owed" style={{ fontSize: font, fontWeight: 700, color: owed > 0 ? C.neg : C.ink }}>
             {money(ctx, owed)}
           </Text>
@@ -284,14 +297,15 @@ export function PropertyPages({ ctx, data, title }: { ctx: PdfCtx; data: PrintDa
         const owners = l.owners || "—";
         const cells = billed
           ? compact
-            ? [lot, owners, money(ctx, l.chargeMillimes), left, status]
+            ? [lot, owners, money(ctx, l.chargeMillimes), remaining, status]
             : [
                 lot,
                 owners,
                 l.phones,
                 money(ctx, l.chargeMillimes),
+                l.arrearsMillimes ? money(ctx, l.arrearsMillimes) : "—",
                 money(ctx, l.paidMillimes),
-                left,
+                remaining,
                 status,
                 <MethodDots key="m" methods={l.methods} size={font * 0.6} />,
               ]
@@ -302,8 +316,8 @@ export function PropertyPages({ ctx, data, title }: { ctx: PdfCtx; data: PrintDa
       }
       const money3 = billed
         ? compact
-          ? [money(ctx, item.charge), money(ctx, item.charge - item.paid)]
-          : [money(ctx, item.charge), money(ctx, item.paid), money(ctx, item.charge - item.paid)]
+          ? [money(ctx, item.charge), money(ctx, left(item))]
+          : [money(ctx, item.charge), money(ctx, item.arrears), money(ctx, item.paid), money(ctx, left(item))]
         : [money(ctx, item.charge)];
       const rate = billed ? [`${percent(item.paid, item.charge)} %`] : [];
       const tail = billed && !compact ? [""] : [];

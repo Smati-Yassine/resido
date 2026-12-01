@@ -99,7 +99,10 @@ export default async function PropertyPage({
             {data.billed ? (
               <StatCell
                 label={t.kpiOutstanding}
-                value={formatMoney(figures.expectedMillimes - figures.collectedMillimes, currency)}
+                value={formatMoney(
+                  figures.expectedMillimes - figures.collectedMillimes + figures.arrearsMillimes,
+                  currency,
+                )}
                 valueClass="text-neg"
                 note={interpolate(t.lotsConcerned, { count: figures.owing })}
               />

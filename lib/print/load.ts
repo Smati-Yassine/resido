@@ -24,6 +24,8 @@ export interface PrintLot {
   owners: string;
   phones: string;
   chargeMillimes: number;
+  /** Still owed on earlier cycles, carried over: owed on top of the charge. */
+  arrearsMillimes: number;
   paidMillimes: number;
   status: "PAID" | "PARTIAL" | "UNPAID" | null;
   methods: PaymentMethod[];
@@ -97,6 +99,7 @@ export async function loadPrintData(
       .filter(Boolean)
       .join(" · "),
     chargeMillimes: l.chargeMillimes,
+    arrearsMillimes: l.arrearsMillimes,
     paidMillimes: l.paidMillimes ?? 0,
     status: l.status,
     methods: [...(methodsOf.get(l.id) ?? [])],
