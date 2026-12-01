@@ -131,7 +131,11 @@ export async function recordPaymentAction(_: ActionResult | null, formData: Form
     } catch {
       return { ok: false, message: t.errPickLot };
     }
-    if (allocations.length === 0) return { ok: false, message: t.errPickLot };
+    // Other income: money beyond the charges it pays (an overpayment, a bank adjustment…).
+    const rawOther = field(formData, "other").replace(",", ".");
+    const other = rawOther ? parseAmount(rawOther, currency, true) : 0;
+    if (other === null) return { ok: false, message: interpolate(t.errAmount, { example: example(480) }) };
+    if (allocations.length === 0 && other === 0) return { ok: false, message: t.errPickLot };
     const partial: string[] = [];
     for (const a of allocations) {
       const amount = parseAmount(a.amount, currency);
@@ -146,10 +150,13 @@ export async function recordPaymentAction(_: ActionResult | null, formData: Form
       date: field(formData, "date"),
       method: PAYMENT_METHODS.includes(method) ? method : ("CASH" as const),
       note: field(formData, "note") || undefined,
+      // Who paid, when no charge says it (other income alone).
+      payerName: field(formData, "payerName") || undefined,
       allocations: allocations.map((a) => ({
         assessmentId: a.assessmentId,
         amountMillimes: a.amount.replace(",", "."),
       })),
+      otherMillimes: other ? rawOther : undefined,
     };
     const paymentId = field(formData, "paymentId");
     const result = paymentId
@@ -157,7 +164,7 @@ export async function recordPaymentAction(_: ActionResult | null, formData: Form
       : await payments.recordPayment(session, residenceId, {
           ...content,
           idempotencyKey: field(formData, "idempotencyKey"),
-          // Collected in the cycle on screen: arrears paid now count in its treasury.
+          // Collected in the cycle on screen: earlier cycles' charges paid now count in its treasury.
           cycleId: field(formData, "cycleId") || undefined,
         });
     if (!result.ok) {

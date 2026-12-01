@@ -19,7 +19,7 @@ setupTestDb();
 /**
  * A residence with some history: a closed cycle with co-owned and partly
  * paid lots, a payment across two lots, an expense; an open cycle carrying
- * its balance over, paid into — arrears of the closed one too; and a draft
+ * its balance over, paid into — the closed one's charges too; and a draft
  * cycle after it.
  */
 async function residenceWithHistory() {
@@ -65,7 +65,7 @@ async function residenceWithHistory() {
       allocations: [{ assessmentId: rows.find((r) => r.code === "B11")!.assessmentId, amountMillimes: "2000" }],
     }),
   );
-  // Part of A12's 2026 arrears, collected in 2027.
+  // Part of A12's 2026 charge, collected in 2027 — with a little other income on top.
   unwrap(
     await payments.recordPayment(session, id, {
       date: "2027-02-10",
@@ -73,8 +73,9 @@ async function residenceWithHistory() {
       cycleId: second.id,
       idempotencyKey: key(),
       allocations: [
-        { assessmentId: rows.find((r) => r.code === "A12")!.arrears[0].assessmentId, amountMillimes: "100" },
+        { assessmentId: rows.find((r) => r.code === "A12")!.earlierCharges[0].assessmentId, amountMillimes: "100" },
       ],
+      otherMillimes: "12.500",
     }),
   );
   unwrap(await cycles.createCycle(session, id, { name: "2028", startDate: "2028-01-01" }));

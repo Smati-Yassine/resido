@@ -24,9 +24,11 @@ and is documented here as corrected, not layered on top of the old text.
 - The current balance is **computed on read**, not stored as a ledger:
   `opening + Σ(payments collected in this cycle, status COMPLETED)
   − Σ(expense amounts for this cycle, status RECORDED)`. A payment counts in
-  the cycle it was collected in (`payments.cycleId`), arrears of earlier
-  cycles included; one recorded before that field counts each allocation in
-  its own charge's cycle.
+  the cycle it was collected in (`payments.cycleId`) — the whole amount: the
+  charges it pays, an earlier cycle's included, and any *other income* on top
+  (`amountMillimes` beyond its allocations: an overpayment, a bank
+  adjustment, money for no charge). One recorded before that field counts
+  each allocation in its own charge's cycle.
 - `cycles.closingTreasuryBalanceMillimes` snapshots this computed value when
   the cycle is closed (`lib/domain/cycles/service#closeCycle`), and becomes
   the next cycle's default opening balance.

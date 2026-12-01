@@ -2,7 +2,7 @@
 
 import { Fragment, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
-import { Field } from "@/components/ui/Field";
+import { Field, MoneyInput } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { useI18n } from "@/components/ui/I18nProvider";
 import { useToast } from "@/components/ui/Toaster";
@@ -21,8 +21,8 @@ import { ViewedCycleField } from "@/components/shell/ViewedCycle";
 
 /**
  * One charge a payment can settle and what it still owes (a paid one owes 0):
- * a unit's charge in the cycle on screen, or — with `cycleName` — one it left
- * unpaid in an earlier cycle (arrears).
+ * a unit's charge in the cycle on screen, or — with `cycleName` — one of an
+ * earlier cycle, still unpaid there; the money counts in the cycle on screen.
  */
 export interface OutstandingLot {
   assessmentId: string;
@@ -56,6 +56,9 @@ export interface EditablePayment {
   method: (typeof PAYMENT_METHODS)[number];
   note: string | null;
   allocations: { assessmentId: string; amountMillimes: number }[];
+  /** What it brings in beyond the charges it pays. */
+  otherMillimes: number;
+  payerName: string | null;
 }
 
 export function PaymentButton({
@@ -79,15 +82,17 @@ const MAX_RESULTS = 6;
 
 /** Lower case without accents, so "helene" finds "Hélène". */
 
-/** A unit in the search results: its charges still owing, arrears first. */
+/** A unit in the search results: its charges still owing, earlier cycles' first. */
 interface UnitOption {
   lot: OutstandingLot;
   charges: OutstandingLot[];
+  /** Owed on its charge in the cycle on screen. */
   remainingMillimes: number;
-  arrearsMillimes: number;
+  /** Owed on its charges of earlier cycles. */
+  earlierMillimes: number;
 }
 
-/** One unit in the search results: code, bloc, owner and what it still owes, arrears included. */
+/** One unit in the search results: code, bloc, owner and what it owes in this cycle, earlier cycles aside. */
 function LotOption({ unit, onPick }: { unit: UnitOption; onPick: () => void }) {
   const { t } = useI18n();
   const { code: currency } = useCurrency();
@@ -100,10 +105,10 @@ function LotOption({ unit, onPick }: { unit: UnitOption; onPick: () => void }) {
         </span>
         <span className="text-xs text-muted">
           {lot.ownerName ?? t.noOwnerYet}
-          {unit.arrearsMillimes > 0 && (
+          {unit.earlierMillimes > 0 && (
             <span className="font-semibold text-ochre">
               {" "}
-              · {interpolate(t.arrearsIncluded, { amount: formatAmount(unit.arrearsMillimes, currency) })}
+              · {interpolate(t.earlierUnpaid, { amount: formatAmount(unit.earlierMillimes, currency) })}
             </span>
           )}
         </span>
@@ -113,7 +118,7 @@ function LotOption({ unit, onPick }: { unit: UnitOption; onPick: () => void }) {
   );
 }
 
-/** A charge by its unit, and its cycle when it is arrears: "C31 (2025)". */
+/** A charge by its unit, and its cycle when it is an earlier one: "C31 (2025)". */
 function labelOf(lot: OutstandingLot): string {
   return lot.cycleName ? `${lot.code} (${lot.cycleName})` : lot.code;
 }
@@ -122,10 +127,10 @@ function labelOf(lot: OutstandingLot): string {
 function unitOptions(charges: OutstandingLot[]): UnitOption[] {
   const byLot = new Map<string, UnitOption>();
   for (const charge of charges) {
-    const unit = byLot.get(charge.lotId) ?? { lot: charge, charges: [], remainingMillimes: 0, arrearsMillimes: 0 };
+    const unit = byLot.get(charge.lotId) ?? { lot: charge, charges: [], remainingMillimes: 0, earlierMillimes: 0 };
     unit.charges.push(charge);
-    unit.remainingMillimes += charge.remainingMillimes;
-    if (charge.cycleName) unit.arrearsMillimes += charge.remainingMillimes;
+    if (charge.cycleName) unit.earlierMillimes += charge.remainingMillimes;
+    else unit.remainingMillimes += charge.remainingMillimes;
     // The unit shows as its charge in the cycle on screen when it has one.
     if (!charge.cycleName) unit.lot = charge;
     byLot.set(charge.lotId, unit);
@@ -171,6 +176,12 @@ export function PaymentModal({
     ),
   );
 
+  // Other income: on top of the charges, or alone; empty = none.
+  const [other, setOther] = useState(() =>
+    payment?.otherMillimes ? toInputAmount(payment.otherMillimes, currency) : "",
+  );
+  const otherValue = other.trim() ? parse(other, currency) : 0;
+
   const byId = new Map(allLots.map((l) => [l.assessmentId, l]));
   const pickedLots = picked.map((id) => byId.get(id)!).filter(Boolean);
   // The same owners' other unpaid units, offered unselected.
@@ -178,8 +189,9 @@ export function PaymentModal({
   const siblings = allLots.filter((l) => l.owners.some((o) => ownerIds.has(o.id)) && !picked.includes(l.assessmentId));
   const shown = [...pickedLots, ...siblings];
 
-  // The search matches a unit code or an owner's name (ignoring case and accents); a unit
-  // comes with its arrears, so picking it settles the oldest charges first.
+  // The search matches a unit code or an owner's name (ignoring case and accents). A unit
+  // comes with its earlier cycles' unpaid charges, listed but not selected: only its charge
+  // in this cycle is — or, when that one is paid, the earlier ones.
   const needle = fold(query.trim());
   const available = unitOptions(allLots.filter((l) => !shown.includes(l)));
   const codeMatches = needle
@@ -205,8 +217,12 @@ export function PaymentModal({
 
   const add = (...units: UnitOption[]) => {
     const lots = units.flatMap((u) => u.charges);
+    const chosen = units.flatMap((u) => {
+      const current = u.charges.filter((c) => !c.cycleName);
+      return current.length ? current : u.charges;
+    });
     setPicked((current) => [...current, ...lots.map((l) => l.assessmentId)]);
-    setAmounts((current) => ({ ...current, ...Object.fromEntries(lots.map((l) => [l.assessmentId, null])) }));
+    setAmounts((current) => ({ ...current, ...Object.fromEntries(chosen.map((l) => [l.assessmentId, null])) }));
     setQuery("");
   };
 
@@ -215,7 +231,7 @@ export function PaymentModal({
     const typed = amounts[lot.assessmentId];
     return typed == null ? lot.remainingMillimes : parse(typed, currency);
   };
-  const total = selected.reduce((sum, l) => sum + (amountOf(l) ?? 0), 0);
+  const total = selected.reduce((sum, l) => sum + (amountOf(l) ?? 0), 0) + (otherValue ?? 0);
 
   const toggle = (lot: OutstandingLot) =>
     setAmounts((current) => {
@@ -227,7 +243,11 @@ export function PaymentModal({
 
   // Checked client-side for an instant message; the server checks again.
   const prepare = (formData: FormData): boolean => {
-    if (selected.length === 0) {
+    if (otherValue === null) {
+      toast({ tone: "danger", text: interpolate(t.errAmountFor, { code: t.otherIncome }) });
+      return false;
+    }
+    if (selected.length === 0 && otherValue === 0) {
       toast({ tone: "danger", text: t.errPickLot });
       return false;
     }
@@ -275,7 +295,7 @@ export function PaymentModal({
         <input type="hidden" name="residenceId" value={residenceId} />
         <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
         {payment && <input type="hidden" name="paymentId" value={payment.id} />}
-        {/* The money counts in the cycle on screen, arrears included. */}
+        {/* The money counts in the cycle on screen, earlier cycles' charges it pays too. */}
         <ViewedCycleField />
 
         <div className="grid grid-cols-2 gap-3">
@@ -403,7 +423,7 @@ export function PaymentModal({
                       </span>
                       {lot.cycleName && (
                         <span className="text-xs font-bold text-neg">
-                          {interpolate(t.arrearsOf, { name: lot.cycleName })}
+                          {interpolate(t.earlierChargeOf, { name: lot.cycleName })}
                         </span>
                       )}
                       {lot.partlyPaid && <span className="text-xs font-bold text-ochre">{t.partialAlready}</span>}
@@ -446,6 +466,18 @@ export function PaymentModal({
               );
             })}
           </div>
+        </div>
+
+        <div className={`grid gap-3 ${selected.length === 0 ? "sm:grid-cols-2" : ""}`}>
+          <Field label={t.otherIncome} hint={t.otherIncomeHelp}>
+            <MoneyInput name="other" value={other} onChange={(event) => setOther(event.target.value)} />
+          </Field>
+          {/* No charge to say who paid: they are named here. */}
+          {selected.length === 0 && (
+            <Field label={t.payerNameLabel}>
+              <input className="input" name="payerName" maxLength={120} defaultValue={payment?.payerName ?? ""} />
+            </Field>
+          )}
         </div>
 
         <div className="well flex items-center justify-between px-4 py-3.5">

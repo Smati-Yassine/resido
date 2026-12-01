@@ -4,6 +4,7 @@ import type { CurrencyCode } from "@/lib/currency";
 import { formatMonth } from "@/lib/format";
 import { C } from "@/lib/print/pdf/theme";
 import type { PrintData, PrintPayment } from "@/lib/print/load";
+import { paymentWhat } from "@/lib/print/payment-what";
 import { DATE_FORMAT, moneyFormat, units, type Cell } from "./sheets";
 
 /**
@@ -272,7 +273,6 @@ function addProperty(sheet: ExcelJS.Worksheet, ctx: ReportCtx, data: PrintData, 
         { label: t.ownersLabel, width: 34 },
         { label: t.colPhone, width: 22 },
         { label: t.colCharge, width: 15, kind: "money" },
-        { label: t.colArrears, width: 15, kind: "money" },
         { label: t.colPaid, width: 15, kind: "money" },
         { label: t.colRemaining, width: 15, kind: "money" },
         { label: t.colStatus, width: 12, align: "center" },
@@ -285,21 +285,18 @@ function addProperty(sheet: ExcelJS.Worksheet, ctx: ReportCtx, data: PrintData, 
         { label: t.colCharge, width: 16, kind: "money" },
       ];
   const ledger = new Ledger(sheet, columns, currency);
-  const money = billed ? [3, 4, 5, 6] : [3];
+  const money = billed ? [3, 4, 5] : [3];
   const sums = (lots: PrintData["byBloc"][number]["lots"]) => {
     const charge = lots.reduce((n, l) => n + l.chargeMillimes, 0);
-    const arrears = lots.reduce((n, l) => n + l.arrearsMillimes, 0);
     const paid = lots.reduce((n, l) => n + l.paidMillimes, 0);
-    return billed
-      ? [units(charge), units(arrears), units(paid), units(charge + arrears - paid)]
-      : [units(charge)];
+    return billed ? [units(charge), units(paid), units(charge - paid)] : [units(charge)];
   };
   const blank = Array(columns.length).fill(null) as Value[];
   // The collection rate under the statuses, on each bloc's band and the total, as the PDF gives it.
-  const rateCell = (row: ExcelJS.Row, [charge, , paid]: number[]) => {
+  const rateCell = (row: ExcelJS.Row, [charge, paid]: number[]) => {
     const r = row.number;
-    const cell = row.getCell(8);
-    put(cell, { formula: `IF(D${r}=0,0,F${r}/D${r})`, result: charge ? paid / charge : 0 }, columns[7], currency, "percent");
+    const cell = row.getCell(7);
+    put(cell, { formula: `IF(D${r}=0,0,E${r}/D${r})`, result: charge ? paid / charge : 0 }, columns[6], currency, "percent");
     cell.alignment = { vertical: "middle", horizontal: "center" };
     cell.font = { bold: true };
   };
@@ -308,26 +305,22 @@ function addProperty(sheet: ExcelJS.Worksheet, ctx: ReportCtx, data: PrintData, 
     ledger.group(bloc.name || t.noBloc, countText(t, ctx.locale, "lotsCount", bloc.lots.length));
     for (const l of bloc.lots) {
       const r = sheet.lastRow!.number + 1;
-      const owed = l.chargeMillimes + l.arrearsMillimes - l.paidMillimes;
+      const owed = l.chargeMillimes - l.paidMillimes;
       const base: Value[] = [l.code, l.owners || "—", l.phones, units(l.chargeMillimes)];
       ledger.row(
         billed
           ? [
               ...base,
-              units(l.arrearsMillimes),
               units(l.paidMillimes),
-              {
-                formula: `${ledger.cellRef(3, r)}+${ledger.cellRef(4, r)}-${ledger.cellRef(5, r)}`,
-                result: units(owed),
-              },
+              { formula: `${ledger.cellRef(3, r)}-${ledger.cellRef(4, r)}`, result: units(owed) },
               l.status ? t[`status${l.status}`] : "",
               l.methods.map((m) => t[`method${m}`]).join(", "),
             ]
           : base,
         (cell, i) => {
           if (i === 0) cell.font = { bold: true };
-          if (i === 6) cell.font = { bold: true, color: { argb: argb(owed > 0 ? C.neg : C.ink) } };
-          if (i === 7 && l.status) {
+          if (i === 5) cell.font = { bold: true, color: { argb: argb(owed > 0 ? C.neg : C.ink) } };
+          if (i === 6 && l.status) {
             cell.fill = fill(STATUS_COLORS[l.status].bg);
             cell.font = { bold: true, size: 9, color: { argb: argb(STATUS_COLORS[l.status].fg) } };
           }
@@ -375,7 +368,7 @@ function addPayments(sheet: ExcelJS.Worksheet, ctx: ReportCtx, data: PrintData, 
   for (const [month, list] of months) {
     ledger.group(capitalize(formatMonth(month, locale)), countText(t, locale, "paymentsCount", list.length));
     for (const p of list) {
-      ledger.row([p.date, p.lots, p.payer, t[`method${p.method}`], p.note, units(p.amountMillimes)], (cell, i) => {
+      ledger.row([p.date, paymentWhat(p, t), p.payer, t[`method${p.method}`], p.note, units(p.amountMillimes)], (cell, i) => {
         if (i === 1) cell.font = { bold: true };
       });
     }

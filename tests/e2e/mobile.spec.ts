@@ -57,7 +57,7 @@ test("a modal is a sheet from the bottom, and a picked lot still fits", async ({
   const search = sheet.locator("input[type=search]");
   await search.fill("Commerce 1");
   await search.press("Enter");
-  await expect(sheet.locator(".input-group input")).toBeVisible();
+  await expect(sheet.getByRole("textbox", { name: "Montant pour Commerce 1" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 

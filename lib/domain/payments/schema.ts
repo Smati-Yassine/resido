@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { objectIdSchema, dateSchema, idempotencyKeySchema, millimesInputSchema } from "@/lib/validation/primitives";
+import {
+  objectIdSchema,
+  dateSchema,
+  idempotencyKeySchema,
+  millimesInputSchema,
+  nonNegativeMillimesInputSchema,
+} from "@/lib/validation/primitives";
 import { PAYMENT_METHODS, type PaymentMethod } from "./methods";
 
 export { PAYMENT_METHODS, type PaymentMethod };
@@ -28,8 +34,19 @@ const paymentFields = {
   date: dateSchema,
   method: z.enum(PAYMENT_METHODS),
   note: z.string().trim().max(500).optional(),
-  allocations: z.array(paymentAllocationInputSchema).min(1, "NO_ALLOCATION"),
+  allocations: z.array(paymentAllocationInputSchema),
+  /**
+   * Money received on top of the charges it pays — an overpayment, or income
+   * no charge bills (a bank adjustment, a payment for nothing on file): it
+   * counts in the treasury of the cycle collecting it, and settles nothing.
+   */
+  otherMillimes: nonNegativeMillimesInputSchema.optional(),
 };
+
+/** A payment brings in something: it pays a charge, or other income. */
+const bringsSomething = <T extends { allocations: unknown[]; otherMillimes?: number }>(v: T) =>
+  v.allocations.length > 0 || (v.otherMillimes ?? 0) > 0;
+const NOTHING_MESSAGE = { message: "NO_ALLOCATION", path: ["allocations"] };
 
 const distinctAllocations = <T extends { allocations: { assessmentId: string }[] }>(v: T) =>
   new Set(v.allocations.map((a) => a.assessmentId)).size === v.allocations.length;
@@ -42,14 +59,16 @@ export const createPaymentInputSchema = z
     /** The cycle the money is collected in (the one on screen); by default the latest cycle it pays. */
     cycleId: objectIdSchema.optional(),
   })
-  .refine(distinctAllocations, DISTINCT_MESSAGE);
+  .refine(distinctAllocations, DISTINCT_MESSAGE)
+  .refine(bringsSomething, NOTHING_MESSAGE);
 // z.input — money fields arrive as raw decimal strings from forms.
 export type CreatePaymentInput = z.input<typeof createPaymentInputSchema>;
 
 /** Editing replaces the payment's date, method, note and allocations as a whole. */
 export const updatePaymentInputSchema = z
   .object({ ...paymentFields, paymentId: objectIdSchema })
-  .refine(distinctAllocations, DISTINCT_MESSAGE);
+  .refine(distinctAllocations, DISTINCT_MESSAGE)
+  .refine(bringsSomething, NOTHING_MESSAGE);
 export type UpdatePaymentInput = z.input<typeof updatePaymentInputSchema>;
 
 export const voidPaymentInputSchema = z.object({
@@ -77,14 +96,20 @@ export interface Payment {
   status: PaymentStatus;
   cancelledReason: string | null;
   idempotencyKey: string;
+  /** The charges it pays. `amountMillimes` may be more: the rest is other income (see `otherIncomeMillimes`). */
   allocations: PaymentAllocation[];
   /**
    * The cycle the money was collected in — its treasury counts the whole
-   * payment, arrears of earlier cycles included. Null on payments recorded
-   * before arrears: each allocation counts in its own charge's cycle.
+   * payment, earlier cycles' charges it pays and other income included. Null
+   * on older payments: each allocation counts in its own charge's cycle.
    */
   cycleId: string | null;
   createdBy: string;
+}
+
+/** What a payment brings in beyond the charges it pays. */
+export function otherIncomeMillimes(payment: Pick<Payment, "amountMillimes" | "allocations">): number {
+  return payment.amountMillimes - payment.allocations.reduce((sum, a) => sum + a.amountMillimes, 0);
 }
 
 /** What a payment brings into `cycleId`'s treasury. */

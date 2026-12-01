@@ -19,8 +19,6 @@ export interface BlocSummary {
   lotCount: number;
   ownerCount: number;
   chargeMillimes: number;
-  /** Still owed on earlier cycles by its lots, on top of the charges. */
-  arrearsMillimes: number;
   paidMillimes: number;
   status: Record<LotPaymentStatus, number>;
 }
@@ -62,8 +60,6 @@ export async function loadProperty(session: AuthorizedSession, residenceId: stri
       a.code.localeCompare(b.code, "fr", { numeric: true }),
   );
   const chargeOf = (lotId: string, fallback: number) => rowByLot.get(lotId)?.dueMillimes ?? fallback;
-  // Still owed on earlier cycles, carried into this one: owed on top of the charge, never part of it.
-  const arrearsOf = (lotId: string) => rowByLot.get(lotId)?.arrearsMillimes ?? 0;
   const paidOf = (lotId: string) => rowByLot.get(lotId)?.paidMillimes ?? 0;
 
   const lotItems: LotItem[] = sortedLots.map((lot) => {
@@ -76,7 +72,6 @@ export async function loadProperty(session: AuthorizedSession, residenceId: stri
       blocName: lot.buildingId ? (blocName.get(lot.buildingId) ?? "") : "",
       ownerName: owned.length ? owned.map((o) => o.name).join(" & ") : null,
       chargeMillimes: chargeOf(lot.id, lot.chargeMillimes),
-      arrearsMillimes: arrearsOf(lot.id),
       paidMillimes: row ? row.paidMillimes : null,
       status: row?.status ?? null,
       edit: {
@@ -106,13 +101,11 @@ export async function loadProperty(session: AuthorizedSession, residenceId: stri
       phone: owner.phone,
       lots: held.map((l) => toOwnerLot(l, owner.id)),
       chargedMillimes: held.reduce((n, l) => n + chargeOf(l.id, billed ? 0 : l.chargeMillimes), 0),
-      arrearsMillimes: held.reduce((n, l) => n + arrearsOf(l.id), 0),
       paidMillimes: held.reduce((n, l) => n + paidOf(l.id), 0),
     };
   });
   // Who owes the most first while a cycle is billed; by name otherwise.
-  const owes = (o: OwnerItem) => o.chargedMillimes - o.paidMillimes + o.arrearsMillimes;
-  if (billed) ownerItems.sort((a, b) => owes(b) - owes(a));
+  if (billed) ownerItems.sort((a, b) => b.chargedMillimes - b.paidMillimes - (a.chargedMillimes - a.paidMillimes));
 
   const unassigned = sortedLots.filter((l) => ownersOf(l.id).length === 0).map((l) => toOwnerLot(l));
   const choices: LotChoice[] = sortedLots.map((l) => ({
@@ -134,7 +127,6 @@ export async function loadProperty(session: AuthorizedSession, residenceId: stri
       lotCount: inBloc.length,
       ownerCount: new Set(inBloc.flatMap((l) => l.edit.ownerIds)).size,
       chargeMillimes: inBloc.reduce((n, l) => n + l.chargeMillimes, 0),
-      arrearsMillimes: inBloc.reduce((n, l) => n + l.arrearsMillimes, 0),
       paidMillimes: inBloc.reduce((n, l) => n + (l.paidMillimes ?? 0), 0),
       status,
     };
@@ -142,11 +134,10 @@ export async function loadProperty(session: AuthorizedSession, residenceId: stri
 
   const expected = lotItems.reduce((n, l) => n + l.chargeMillimes, 0);
   const collected = lotItems.reduce((n, l) => n + (l.paidMillimes ?? 0), 0);
-  const arrears = lotItems.reduce((n, l) => n + l.arrearsMillimes, 0);
   // Still due on owned lots, each lot once — a co-owned lot is not counted per co-owner.
   const ownedDueMillimes = lotItems
     .filter((l) => l.edit.ownerIds.length > 0)
-    .reduce((n, l) => n + l.chargeMillimes - (l.paidMillimes ?? 0) + l.arrearsMillimes, 0);
+    .reduce((n, l) => n + l.chargeMillimes - (l.paidMillimes ?? 0), 0);
 
   return {
     billed: !!billed,
@@ -166,7 +157,6 @@ export async function loadProperty(session: AuthorizedSession, residenceId: stri
       coOwned: lotItems.filter((l) => l.edit.ownerIds.length > 1).length,
       expectedMillimes: expected,
       collectedMillimes: collected,
-      arrearsMillimes: arrears,
       owing: lotItems.filter((l) => l.status === "PARTIAL" || l.status === "UNPAID").length,
     },
   };

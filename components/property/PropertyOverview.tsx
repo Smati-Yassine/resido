@@ -175,7 +175,7 @@ export function PropertyOverview({
                         title={interpolate(t.lotTileTitle, {
                           code: l.code,
                           owner: l.ownerName ?? t.noOwnerLabel,
-                          amount: money(l.chargeMillimes - (l.paidMillimes ?? 0) + l.arrearsMillimes),
+                          amount: money(l.chargeMillimes - (l.paidMillimes ?? 0)),
                         })}
                       >
                         {l.code}

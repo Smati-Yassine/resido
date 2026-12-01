@@ -103,6 +103,8 @@ export interface ImportPlan {
     payer: string | null;
     owner: number | null;
     allocations: { charge: number; amountMillimes: Millimes }[];
+    /** Received on top of what it pays (other income) — only on a payment saying the cycle collecting it. */
+    otherMillimes: number;
     /** The cycle the money was collected in; null: each allocation counts in its charge's cycle. */
     collectedIn: number | null;
   }[];
@@ -548,6 +550,7 @@ export async function parseResidenceWorkbook(file: Buffer | ArrayBuffer): Promis
         payer: payer || null,
         owner: owner ?? null,
         allocations: [],
+        otherMillimes: 0,
         collectedIn: collectedIn ?? null,
       }) - 1;
     paymentRows.set(fold(number), { row, index, amount, lots: row.text("lots"), cycles: row.text("cycles") });
@@ -583,10 +586,13 @@ export async function parseResidenceWorkbook(file: Buffer | ArrayBuffer): Promis
       }
     }
     const total = payment.allocations.reduce((n, a) => n + a.amountMillimes, 0);
+    // Collected in a known cycle, it may bring in more than it pays: the rest is other income.
+    const other = payment.collectedIn !== null && amount !== null && amount > total ? amount - total : 0;
+    payment.otherMillimes = other;
     // A split whose rows all had problems was reported with them.
-    if (payment.allocations.length === 0) {
+    if (payment.allocations.length === 0 && other === 0) {
       if (!split.has(index)) row.fail("NO_ALLOCATION", "number", row.text("number"));
-    } else if (amount !== null && total !== amount) row.fail("PAYMENT_TOTAL", "amount", row.text("number"));
+    } else if (amount !== null && total + other !== amount) row.fail("PAYMENT_TOTAL", "amount", row.text("number"));
   }
 
   /* No charge paid beyond what it bills. */
@@ -787,7 +793,7 @@ export async function writeImportPlan(
         ownerId: p.owner === null ? null : ownerIds[p.owner],
         payerName: p.payer,
         date: p.date,
-        amountMillimes: p.allocations.reduce((n, a) => n + a.amountMillimes, 0),
+        amountMillimes: p.allocations.reduce((n, a) => n + a.amountMillimes, 0) + p.otherMillimes,
         method: p.method,
         note: p.note,
         status: "COMPLETED",

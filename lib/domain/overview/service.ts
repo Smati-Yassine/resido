@@ -19,8 +19,12 @@ import { computeCycleTreasury, type CycleTreasury } from "@/lib/domain/cycles/se
 
 export type LotPaymentStatus = "PAID" | "PARTIAL" | "UNPAID";
 
-/** A charge of an earlier cycle on the same lot — what is still owed on it carries into later cycles. */
-export interface ArrearsLine {
+/**
+ * A charge of an earlier cycle on the same lot. Each cycle keeps its own
+ * charges — nothing is carried over — but a payment recorded later can still
+ * settle one: it counts in the cycle collecting it.
+ */
+export interface EarlierCharge {
   assessmentId: string;
   cycleId: string;
   cycleName: string;
@@ -45,31 +49,29 @@ export interface LotRow {
   paidMillimes: number;
   /**
    * The lot's charges in earlier cycles, oldest first — settled ones too (a
-   * payment being edited may cover them); `arrearsMillimes` is what is still
-   * owed on them, carried into this cycle.
+   * payment being edited may cover them). Only the payment form uses them:
+   * they never count in this cycle's status or totals.
    */
-  arrears: ArrearsLine[];
-  arrearsMillimes: number;
-  /** Over this cycle's charge and the arrears: PAID once nothing is owed on either. */
+  earlierCharges: EarlierCharge[];
+  /** Of this cycle's charge alone. */
   status: LotPaymentStatus;
 }
 
-/** What a lot still owes in the cycle on screen: its charge there and its arrears. */
-export function owedMillimes(row: Pick<LotRow, "dueMillimes" | "paidMillimes" | "arrearsMillimes">): number {
-  return row.dueMillimes - row.paidMillimes + row.arrearsMillimes;
+/** What a lot still owes on its charge in the cycle on screen. */
+export function owedMillimes(row: Pick<LotRow, "dueMillimes" | "paidMillimes">): number {
+  return row.dueMillimes - row.paidMillimes;
 }
 
-function toLotStatus(status: AssessmentStatus, arrearsMillimes: number): LotPaymentStatus {
-  if (status === "PAID") return arrearsMillimes > 0 ? "PARTIAL" : "PAID";
+function toLotStatus(status: AssessmentStatus): LotPaymentStatus {
+  if (status === "PAID") return "PAID";
   if (status === "PARTIALLY_PAID") return "PARTIAL";
   return "UNPAID";
 }
 
 /**
  * One row per lot billed in the cycle, ordered by bloc (creation order) then
- * lot code — with what the lot left unpaid in earlier billed cycles, carried
- * over: a closed cycle's shortfall is owed again in the next, and keeps adding
- * up until paid.
+ * lot code, with the lot's charges in earlier billed cycles alongside — still
+ * theirs, payable from here.
  */
 export async function getLotRows(
   session: AuthorizedSession,
@@ -86,7 +88,7 @@ export async function getLotRows(
     ownersRepo.listOwners(organizationId),
     cyclesRepo.listCycles(organizationId),
   ]);
-  const arrearsOf = await arrearsByLot(organizationId, cycles, cycleId);
+  const earlierOf = await earlierChargesByLot(organizationId, cycles, cycleId);
   const ownerName = new Map(owners.map((o) => [o.id, o.name]));
   const lotById = new Map(lots.map((l) => [l.id, l]));
   const blocIndex = new Map(blocs.map((b, i) => [b.id, i]));
@@ -101,8 +103,6 @@ export async function getLotRows(
       const ownerIds = effectiveOwnerIds(a, lot?.ownerIds ?? []);
       const owned = ownerIds.flatMap((id) => (ownerName.has(id) ? [{ id, name: ownerName.get(id)! }] : []));
       const names = owned.map((o) => o.name);
-      const arrears = arrearsOf.get(a.lotId) ?? [];
-      const arrearsMillimes = arrears.reduce((n, l) => n + l.remainingMillimes, 0);
       return {
         lotId: a.lotId,
         assessmentId: a.id,
@@ -114,9 +114,8 @@ export async function getLotRows(
         ownerName: names.length ? names.join(" & ") : null,
         dueMillimes: a.amountMillimes,
         paidMillimes: a.paidMillimes,
-        arrears,
-        arrearsMillimes,
-        status: toLotStatus(a.status, arrearsMillimes),
+        earlierCharges: earlierOf.get(a.lotId) ?? [],
+        status: toLotStatus(a.status),
       };
     })
     .sort((x, y) => {
@@ -127,18 +126,18 @@ export async function getLotRows(
 }
 
 /** Each lot's charges in the billed cycles before `cycleId`, oldest first. */
-async function arrearsByLot(
+async function earlierChargesByLot(
   organizationId: string,
   cycles: Cycle[],
   cycleId: string,
-): Promise<Map<string, ArrearsLine[]>> {
+): Promise<Map<string, EarlierCharge[]>> {
   const current = cycles.find((c) => c.id === cycleId);
   const earlier = current
     ? cycles
         .filter((c) => c.status !== "DRAFT" && c.startDate.getTime() < current.startDate.getTime())
         .sort((a, b) => a.startDate.getTime() - b.startDate.getTime())
     : [];
-  const byLot = new Map<string, ArrearsLine[]>();
+  const byLot = new Map<string, EarlierCharge[]>();
   if (earlier.length === 0) return byLot;
   const charges = await assessmentsRepo.listAssessmentsForCycles(
     organizationId,
@@ -195,9 +194,7 @@ export interface CycleTotals {
   /** This cycle's charges, and what is paid on them. */
   expectedMillimes: number;
   collectedMillimes: number;
-  /** Still owed on earlier cycles' charges, carried over. */
-  arrearsMillimes: number;
-  /** Still owed in all: this cycle's charges and the arrears. */
+  /** Still owed on this cycle's charges. */
   outstandingMillimes: number;
   lotCount: number;
   paid: number;
@@ -209,7 +206,6 @@ export function totalsFromLotRows(rows: LotRow[]): CycleTotals {
   const totals: CycleTotals = {
     expectedMillimes: 0,
     collectedMillimes: 0,
-    arrearsMillimes: 0,
     outstandingMillimes: 0,
     lotCount: rows.length,
     paid: 0,
@@ -219,12 +215,11 @@ export function totalsFromLotRows(rows: LotRow[]): CycleTotals {
   for (const row of rows) {
     totals.expectedMillimes += row.dueMillimes;
     totals.collectedMillimes += row.paidMillimes;
-    totals.arrearsMillimes += row.arrearsMillimes;
     if (row.status === "PAID") totals.paid += 1;
     else if (row.status === "PARTIAL") totals.partial += 1;
     else totals.unpaid += 1;
   }
-  totals.outstandingMillimes = totals.expectedMillimes - totals.collectedMillimes + totals.arrearsMillimes;
+  totals.outstandingMillimes = totals.expectedMillimes - totals.collectedMillimes;
   return totals;
 }
 

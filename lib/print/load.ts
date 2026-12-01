@@ -16,7 +16,7 @@ import * as lots from "@/lib/domain/lots/service";
 import { loadProperty } from "@/lib/property/load";
 import { lotRowsFor } from "@/lib/workspace-data";
 import { chargeLabels } from "@/lib/lot-rows";
-import { allocationsInCycle } from "@/lib/domain/payments/schema";
+import { allocationsInCycle, otherIncomeMillimes } from "@/lib/domain/payments/schema";
 
 /** One lot line of the property sheet — the residence's ledger, by bloc. */
 export interface PrintLot {
@@ -24,8 +24,6 @@ export interface PrintLot {
   owners: string;
   phones: string;
   chargeMillimes: number;
-  /** Still owed on earlier cycles, carried over: owed on top of the charge. */
-  arrearsMillimes: number;
   paidMillimes: number;
   status: "PAID" | "PARTIAL" | "UNPAID" | null;
   methods: PaymentMethod[];
@@ -40,6 +38,8 @@ export interface PrintPayment {
   note: string;
   /** The part of the payment that belongs to this cycle. */
   amountMillimes: number;
+  /** Of it, other income: what no charge bills. */
+  otherMillimes: number;
 }
 
 /** The previous cycle's figures at the same point — as the dashboard compares them. */
@@ -99,7 +99,6 @@ export async function loadPrintData(
       .filter(Boolean)
       .join(" · "),
     chargeMillimes: l.chargeMillimes,
-    arrearsMillimes: l.arrearsMillimes,
     paidMillimes: l.paidMillimes ?? 0,
     status: l.status,
     methods: [...(methodsOf.get(l.id) ?? [])],
@@ -130,6 +129,7 @@ export async function loadPrintData(
         method: p.method,
         note: p.note ?? "",
         amountMillimes: incomeInCycle(p, cycle.id),
+        otherMillimes: p.cycleId === cycle.id ? otherIncomeMillimes(p) : 0,
       };
     })
     // Oldest first, like a ledger.

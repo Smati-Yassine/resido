@@ -103,9 +103,8 @@ async function resolvePayer(
 
 /**
  * The cycle a payment is collected in, whose treasury counts it: the one
- * given (the cycle on screen — arrears of earlier cycles paid from 2027 count
- * as 2027 income, and a closed cycle's balance stays as it was closed), else
- * the latest cycle it pays.
+ * given (the cycle on screen — a 2025 charge paid from 2027 is 2027 income,
+ * and 2025's balance stays as it was closed), else the latest cycle it pays.
  */
 async function collectionCycle(
   organizationId: string,
@@ -121,7 +120,9 @@ async function collectionCycle(
   }
   const paid = new Set(allocations.map((a) => a.cycleId));
   const latest = (await cyclesRepo.listCycles(organizationId)).find((c) => paid.has(c.id));
-  return { ok: true, data: latest!.id };
+  // Other income alone pays no charge: the cycle collecting it must be given.
+  if (!latest) return { ok: false, code: "VALIDATION_ERROR", message: "The cycle collecting it is required" };
+  return { ok: true, data: latest.id };
 }
 
 /**
@@ -156,7 +157,7 @@ export async function recordPayment(
   const payer = await resolvePayer(organizationId, resolved.data, input.ownerId, input.payerName);
   if (!payer.ok) return payer;
   const { owner, payerName } = payer.data;
-  const totalAmountMillimes = resolved.data.reduce((sum, a) => sum + a.amountMillimes, 0);
+  const totalAmountMillimes = resolved.data.reduce((sum, a) => sum + a.amountMillimes, 0) + (input.otherMillimes ?? 0);
 
   try {
     const payment = await withTransaction(async (dbSession) => {
@@ -194,6 +195,7 @@ export async function recordPayment(
           metadata: {
             amountMillimes: totalAmountMillimes,
             allocationCount: resolved.data.length,
+            otherMillimes: input.otherMillimes ?? 0,
             name: owner?.name ?? payerName,
           },
         },
@@ -249,12 +251,16 @@ export async function updatePayment(
   if (payment.status !== "COMPLETED") {
     return { ok: false, code: "ALREADY_VOIDED", message: `Payment is already ${payment.status}` };
   }
+  // An older payment counts per charge: there is no cycle to count other income in.
+  if (!payment.cycleId && (input.otherMillimes ?? 0) > 0) {
+    return { ok: false, code: "VALIDATION_ERROR", message: "This payment cannot take other income" };
+  }
   const credit = new Map(payment.allocations.map((a) => [a.assessmentId, a.amountMillimes]));
   const resolved = await resolveAllocations(organizationId, input.allocations, credit);
   if (!resolved.ok) return resolved;
   const payer = await resolvePayer(organizationId, resolved.data, input.ownerId, input.payerName);
   if (!payer.ok) return payer;
-  const totalAmountMillimes = resolved.data.reduce((sum, a) => sum + a.amountMillimes, 0);
+  const totalAmountMillimes = resolved.data.reduce((sum, a) => sum + a.amountMillimes, 0) + (input.otherMillimes ?? 0);
 
   try {
     const updated = await withTransaction(async (dbSession) => {

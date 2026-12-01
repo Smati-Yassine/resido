@@ -4,7 +4,7 @@ import { loadWorkspace, lotRowsFor, tabFromPath, loadResidence } from "@/lib/wor
 import { getDictionary } from "@/lib/i18n/server";
 import { cycleRange } from "@/lib/cycle-view";
 import { chargeLabels, paymentLots } from "@/lib/lot-rows";
-import { allocationsInCycle } from "@/lib/domain/payments/schema";
+import { allocationsInCycle, otherIncomeMillimes } from "@/lib/domain/payments/schema";
 import { computeAllTreasuries } from "@/lib/domain/cycles/service";
 import { getExpenseMonths, totalsFromLotRows } from "@/lib/domain/overview/service";
 import { incomeByMethod, incomeInCycle, monthlyFlows } from "@/lib/domain/overview/finance";
@@ -69,6 +69,7 @@ export default async function FinancesPage({
       kind: "in" as const,
       label: allocationsInCycle(p, cycle.id)
         .map((a) => codeOf.get(a.assessmentId) ?? "?")
+        .concat(p.cycleId === cycle.id && otherIncomeMillimes(p) > 0 ? [t.otherIncomeTag] : [])
         .join(", "),
       detail: p.payerName ?? t[`method${p.method}`],
       date: p.date,

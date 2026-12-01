@@ -3,6 +3,7 @@ import * as payments from "@/lib/domain/payments/service";
 import * as expenses from "@/lib/domain/expenses/service";
 import * as cycles from "@/lib/domain/cycles/service";
 import * as overview from "@/lib/domain/overview/service";
+import { otherIncomeMillimes } from "@/lib/domain/payments/schema";
 import { setupTestDb, unwrap, key, residenceWithOpenCycle } from "./helpers";
 
 setupTestDb();
@@ -317,7 +318,7 @@ describe("overview", () => {
   });
 });
 
-describe("arrears", () => {
+describe("earlier cycles' charges", () => {
   /** 2026 closed with A11 unpaid and A12 half paid; 2027 open. Charges: A11 1000, A12 1500, B11 2000. */
   async function twoCycles() {
     const base = await residenceWithOpenCycle();
@@ -343,32 +344,29 @@ describe("arrears", () => {
     return { ...base, c2026: base.cycle, c2027: next, rowsOf, row };
   }
 
-  it("carries what a closed cycle left unpaid into the next, and keeps adding up", async () => {
+  it("keeps each cycle to its own charges — nothing unpaid carries over", async () => {
     const { session, residence, c2027, rowsOf, row } = await twoCycles();
-    expect(await row(c2027.id, "A11")).toMatchObject({
-      dueMillimes: 1_000_000,
-      arrearsMillimes: 1_000_000,
-      status: "UNPAID",
-    });
-    expect(await row(c2027.id, "A12")).toMatchObject({ arrearsMillimes: 750_000 });
-    expect(await row(c2027.id, "B11")).toMatchObject({ arrearsMillimes: 0, status: "UNPAID" });
+    expect(await row(c2027.id, "A11")).toMatchObject({ dueMillimes: 1_000_000, paidMillimes: 0, status: "UNPAID" });
     expect(overview.totalsFromLotRows(await rowsOf(c2027.id))).toMatchObject({
       expectedMillimes: 4_500_000,
-      arrearsMillimes: 1_750_000,
-      outstandingMillimes: 6_250_000,
+      collectedMillimes: 0,
+      outstandingMillimes: 4_500_000,
     });
 
-    // 2027 closes with A11 still unpaid: 2028 carries both years.
+    // 2027 closes with A11 still unpaid: from 2028 both years can still be paid, each in its own cycle.
     unwrap(await cycles.closeCycle(session, residence.id, { cycleId: c2027.id }));
     const draft = unwrap(await cycles.createCycle(session, residence.id, { name: "2028", startDate: "2028-01-01" }));
     const c2028 = unwrap(await cycles.openCycle(session, residence.id, { cycleId: draft.id }));
-    expect((await row(c2028.id, "A11")).arrears.map((a) => [a.cycleName, a.remainingMillimes])).toEqual([
+    const a11 = await row(c2028.id, "A11");
+    expect(a11).toMatchObject({ dueMillimes: 1_000_000, status: "UNPAID" });
+    expect(a11.earlierCharges.map((a) => [a.cycleName, a.remainingMillimes])).toEqual([
       ["2026", 1_000_000],
       ["2027", 1_000_000],
     ]);
+    expect(overview.totalsFromLotRows(await rowsOf(c2028.id)).outstandingMillimes).toBe(4_500_000);
   });
 
-  it("counts arrears paid now in the cycle collecting them — the closed cycle's balance stays", async () => {
+  it("counts an earlier charge paid now in the cycle collecting it — the closed cycle's balance stays", async () => {
     const { session, residence, c2026, c2027, row } = await twoCycles();
     const closing2026 = (await cycles.computeCycleTreasury(residence.id, c2026)).closingBalanceMillimes;
     const a11 = await row(c2027.id, "A11");
@@ -380,12 +378,12 @@ describe("arrears", () => {
         method: "CASH",
         idempotencyKey: key(),
         cycleId: c2027.id,
-        allocations: [{ assessmentId: a11.arrears[0].assessmentId, amountMillimes: "1000" }],
+        allocations: [{ assessmentId: a11.earlierCharges[0].assessmentId, amountMillimes: "1000" }],
       }),
     );
     expect(paid.cycleId).toBe(c2027.id);
     expect(await row(c2026.id, "A11")).toMatchObject({ status: "PAID" });
-    expect(await row(c2027.id, "A11")).toMatchObject({ arrearsMillimes: 0, paidMillimes: 0, status: "UNPAID" });
+    expect(await row(c2027.id, "A11")).toMatchObject({ paidMillimes: 0, status: "UNPAID" });
     expect((await cycles.computeCycleTreasury(residence.id, c2026)).closingBalanceMillimes).toBe(closing2026);
     expect((await cycles.computeCycleTreasury(residence.id, c2027)).incomeMillimes).toBe(1_000_000);
     expect(unwrap(await payments.listPaymentsForCycle(session, residence.id, c2027.id)).map((p) => p.id)).toEqual([
@@ -396,5 +394,66 @@ describe("arrears", () => {
     // Deleting 2027 takes the payment with it: 2026's charge is owed again.
     unwrap(await cycles.deleteCycle(session, residence.id, { cycleId: c2027.id }));
     expect(await row(c2026.id, "A11")).toMatchObject({ paidMillimes: 0, status: "UNPAID" });
+  });
+});
+
+describe("other income", () => {
+  it("counts money beyond the charges in the cycle collecting it, and settles nothing more", async () => {
+    const { session, residence, cycle, assessmentOf } = await residenceWithOpenCycle();
+    // An overpayment: A11 (1000) paid with 1000.520.
+    const over = unwrap(
+      await payments.recordPayment(session, residence.id, {
+        date: "2026-03-01",
+        method: "CASH",
+        idempotencyKey: key(),
+        cycleId: cycle.id,
+        allocations: [{ assessmentId: assessmentOf("A11"), amountMillimes: "1000" }],
+        otherMillimes: "0.520",
+      }),
+    );
+    expect(over.amountMillimes).toBe(1_000_520);
+    expect(otherIncomeMillimes(over)).toBe(520);
+    // Money no charge bills: a bank adjustment.
+    const adjustment = unwrap(
+      await payments.recordPayment(session, residence.id, {
+        date: "2026-03-02",
+        method: "BANK_TRANSFER",
+        idempotencyKey: key(),
+        cycleId: cycle.id,
+        payerName: "Banque",
+        allocations: [],
+        otherMillimes: "71.330",
+      }),
+    );
+    expect(adjustment).toMatchObject({ amountMillimes: 71_330, payerName: "Banque", allocations: [] });
+    expect((await cycles.computeCycleTreasury(residence.id, cycle)).incomeMillimes).toBe(1_071_850);
+    const rows = await overview.getLotRows(session, residence.id, cycle.id);
+    expect(overview.totalsFromLotRows(rows).collectedMillimes).toBe(1_000_000);
+
+    // Nothing at all is refused; so is other income without the cycle collecting it.
+    for (const input of [
+      { allocations: [], otherMillimes: "0" },
+      { allocations: [], otherMillimes: "5", cycleId: undefined },
+    ]) {
+      const result = await payments.recordPayment(session, residence.id, {
+        date: "2026-03-03",
+        method: "CASH",
+        idempotencyKey: key(),
+        cycleId: cycle.id,
+        ...input,
+      });
+      expect(result.ok).toBe(false);
+    }
+
+    // Editing it away leaves the charge's part only.
+    const edited = unwrap(
+      await payments.updatePayment(session, residence.id, {
+        paymentId: over.id,
+        date: "2026-03-01",
+        method: "CASH",
+        allocations: [{ assessmentId: assessmentOf("A11"), amountMillimes: "1000" }],
+      }),
+    );
+    expect(edited.amountMillimes).toBe(1_000_000);
   });
 });

@@ -105,20 +105,12 @@ export interface Debtor {
 
 /** Who owes the most in the cycle, by owner — co-owners together, lots without one grouped — largest first. */
 export function topDebtors(
-  rows: {
-    ownerIds: string[];
-    ownerName: string | null;
-    code: string;
-    dueMillimes: number;
-    paidMillimes: number;
-    arrearsMillimes?: number;
-  }[],
+  rows: { ownerIds: string[]; ownerName: string | null; code: string; dueMillimes: number; paidMillimes: number }[],
   limit: number,
 ): Debtor[] {
   const byOwner = new Map<string, Debtor>();
   for (const row of rows) {
-    // This cycle's charge and the arrears carried into it.
-    const owed = row.dueMillimes - row.paidMillimes + (row.arrearsMillimes ?? 0);
+    const owed = row.dueMillimes - row.paidMillimes;
     if (owed <= 0) continue;
     const key = [...row.ownerIds].sort().join(",");
     const debtor = byOwner.get(key) ?? {

@@ -2,7 +2,7 @@ import { interpolate, type Dictionary } from "@/lib/i18n/dictionaries";
 import { currencySymbol, type CurrencyCode } from "@/lib/currency";
 import { formatDate, formatMoney } from "@/lib/format";
 import type { LotRow } from "@/lib/domain/overview/service";
-import { allocationsInCycle, type Payment } from "@/lib/domain/payments/schema";
+import { allocationsInCycle, otherIncomeMillimes, type Payment } from "@/lib/domain/payments/schema";
 import { chargeLabels } from "@/lib/lot-rows";
 import type { OutstandingLot } from "@/components/workspace/PaymentModal";
 import { EmptyState } from "@/components/ui/Display";
@@ -47,8 +47,13 @@ export function PaymentsTable({
         {canChange && <span />}
       </div>
       {payments.map((p) => {
-        // Collected in this cycle: every charge it paid, arrears of earlier cycles too.
+        // Collected in this cycle: every charge it paid, earlier cycles' too, and other income.
         const allocations = allocationsInCycle(p, cycleId);
+        const other = p.cycleId === cycleId ? otherIncomeMillimes(p) : 0;
+        const labelsOf = [
+          ...allocations.map((a) => labels.get(a.assessmentId) ?? "?"),
+          ...(other > 0 ? [t.otherIncomeTag] : []),
+        ];
         return (
           <div key={p.id} className={`data-row ${grid}`}>
             <span className="text-muted">{formatDate(p.date)}</span>
@@ -59,6 +64,7 @@ export function PaymentsTable({
                   const partial = row && a.amountMillimes < row.dueMillimes;
                   return `${labels.get(a.assessmentId) ?? "?"}${partial ? ` (${t.partialTag})` : ""}`;
                 })
+                .concat(other > 0 ? [`${t.otherIncomeTag} ${formatMoney(other, currency)}`] : [])
                 .join(", ")}
               {p.payerName && <span className="block truncate text-xs font-medium text-muted">{p.payerName}</span>}
             </span>
@@ -69,16 +75,13 @@ export function PaymentsTable({
               {p.note ?? "—"}
             </span>
             <span className="cell-figure num text-right font-bold">
-              {formatMoney(
-                allocations.reduce((n, a) => n + a.amountMillimes, 0),
-                currency,
-              )}
+              {formatMoney(allocations.reduce((n, a) => n + a.amountMillimes, 0) + other, currency)}
             </span>
             {canChange && (
               <PaymentRowActions
                 residenceId={residenceId}
                 lots={lots}
-                lotCodes={allocations.map((a) => labels.get(a.assessmentId) ?? "?").join(", ")}
+                lotCodes={labelsOf.join(", ")}
                 amountMillimes={p.amountMillimes}
                 payment={{
                   id: p.id,
@@ -89,6 +92,8 @@ export function PaymentsTable({
                     assessmentId: a.assessmentId,
                     amountMillimes: a.amountMillimes,
                   })),
+                  otherMillimes: other,
+                  payerName: p.payerName,
                 }}
               />
             )}

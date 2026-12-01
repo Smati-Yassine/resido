@@ -13,7 +13,7 @@ test("a partial payment can be recorded, corrected and deleted", async ({ page }
     const search = dialog(page).locator("input[type=search]");
     await search.fill("Commerce 1");
     await search.press("Enter");
-    await dialog(page).locator(".input-group input").fill("100");
+    await dialog(page).getByRole("textbox", { name: "Montant pour Commerce 1" }).fill("100");
     await dialog(page).locator("textarea[name=note]").fill("Acompte E2E");
     await dialog(page).getByRole("button", { name: "Enregistrer le paiement" }).click();
     await expectToast(page);

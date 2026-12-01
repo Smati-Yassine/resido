@@ -67,32 +67,23 @@ test("every export is a workbook with the sheets it promises", async ({ request 
 test("the figures add up: the ledger, unpaid and the treasury's running balance", async ({ request }) => {
   // The ledger as the PDF prints it: lots by bloc, each bloc's band with its subtotal, then the total.
   const { header, lots, total, subtotals } = ledger((await workbook(request, "property")).getWorksheet("Copropriété")!);
-  expect(header.slice(0, 8)).toEqual([
-    "LOT",
-    "PROPRIÉTAIRES",
-    "TÉLÉPHONE",
-    "CHARGE",
-    "ARRIÉRÉS",
-    "PAYÉ",
-    "RESTE",
-    "STATUT",
-  ]);
+  expect(header.slice(0, 7)).toEqual(["LOT", "PROPRIÉTAIRES", "TÉLÉPHONE", "CHARGE", "PAYÉ", "RESTE", "STATUT"]);
   expect(lots).toHaveLength(42); // the seeded residence
   expect(subtotals.length).toBeGreaterThan(1);
   expect(total[0]).toBe("Total général");
   const sum = (list: unknown[][], i: number) => Math.round(list.reduce((n, r) => n + num(r[i] ?? 0), 0) * 1000) / 1000;
   // The total counts each lot once, not the subtotals again.
-  for (const i of [3, 4, 5, 6]) {
+  for (const i of [3, 4, 5]) {
     expect(num(total[i])).toBeCloseTo(sum(lots, i), 3);
     expect(num(total[i])).toBeCloseTo(sum(subtotals, i), 3);
   }
-  // Each lot: charge + arrears carried from earlier cycles − paid = left to pay.
-  for (const r of lots) expect(num(r[3]) + num(r[4]) - num(r[5])).toBeCloseTo(num(r[6]), 3);
+  // Each lot: charge − paid = left to pay.
+  for (const r of lots) expect(num(r[3]) - num(r[4])).toBeCloseTo(num(r[5]), 3);
 
   // The unpaid list holds exactly the lots not fully paid, most owed first.
   const unpaid = rows((await workbook(request, "unpaid")).getWorksheet("Impayés")!).slice(1, -1);
-  expect(unpaid).toHaveLength(lots.filter((r) => r[7] !== "Payé").length);
-  const owed = unpaid.map((r) => Number(r[7]));
+  expect(unpaid).toHaveLength(lots.filter((r) => r[6] !== "Payé").length);
+  const owed = unpaid.map((r) => Number(r[6]));
   expect(owed).toEqual([...owed].sort((a, b) => b - a));
 
   // The movements' last balance is the treasury's balance in the summary.

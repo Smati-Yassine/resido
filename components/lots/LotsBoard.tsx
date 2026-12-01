@@ -10,7 +10,6 @@ import { LotRowActions } from "@/components/workspace/LotRowActions";
 import type { EditableLot } from "@/components/workspace/LotModals";
 import { formatAmount, formatMoney, initials, percent } from "@/lib/format";
 import { fold } from "@/lib/text";
-import { interpolate } from "@/lib/i18n/dictionaries";
 
 type Status = "PAID" | "PARTIAL" | "UNPAID";
 const TONE: Record<Status, BadgeTone> = { PAID: "paid", PARTIAL: "partial", UNPAID: "unpaid" };
@@ -24,8 +23,6 @@ export interface LotItem {
   ownerName: string | null;
   /** What the cycle bills the lot — its annual charge outside a billed cycle. */
   chargeMillimes: number;
-  /** Still owed on earlier cycles, carried over: owed on top of the charge. */
-  arrearsMillimes: number;
   /** Null outside a billed cycle (nothing is paid in a draft). */
   paidMillimes: number | null;
   status: Status | null;
@@ -131,7 +128,7 @@ export function LotsBoard({
             {canEdit && <span />}
           </div>
           {shown.map((lot) => {
-            const left = lot.chargeMillimes - (lot.paidMillimes ?? 0) + lot.arrearsMillimes;
+            const left = lot.chargeMillimes - (lot.paidMillimes ?? 0);
             return (
               <div key={lot.id} className={`data-row ${grid}`}>
                 <span className="cell-lead min-w-0">
@@ -153,11 +150,6 @@ export function LotsBoard({
                 {/* Stacked (a phone), a billed lot shows what is left to pay; the charge and the paid part are for the full table. */}
                 <span className={`num text-right ${billed ? "cell-wide" : "cell-figure"}`}>
                   {formatMoney(lot.chargeMillimes, currency)}
-                  {lot.arrearsMillimes > 0 && (
-                    <span className="block text-xs font-semibold text-neg">
-                      {interpolate(t.arrearsPlus, { amount: formatAmount(lot.arrearsMillimes, currency) })}
-                    </span>
-                  )}
                 </span>
                 {billed && (
                   <span className="cell-wide num text-pos text-right">
@@ -170,9 +162,7 @@ export function LotsBoard({
                     <span className="bar bar-stack-sm block w-full max-w-[110px]">
                       <span
                         className="bar-fill bar-fill-pos block"
-                        style={{
-                          width: `${percent(lot.paidMillimes ?? 0, lot.chargeMillimes + lot.arrearsMillimes)}%`,
-                        }}
+                        style={{ width: `${percent(lot.paidMillimes ?? 0, lot.chargeMillimes)}%` }}
                       />
                     </span>
                   </span>
