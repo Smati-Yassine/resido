@@ -102,10 +102,9 @@ async function resolvePayer(
 }
 
 /**
- * The cycle a payment is collected in, whose treasury counts it: the one
- * given (the cycle on screen — arrears of earlier cycles paid from 2027 count
- * as 2027 income, and a closed cycle's balance stays as it was closed), else
- * the latest cycle it pays.
+ * The cycle a payment is entered from, kept for the record: the one given
+ * (the cycle on screen), else the latest cycle it pays. Its money counts in
+ * each charge's own cycle — see incomeInCycle.
  */
 async function collectionCycle(
   organizationId: string,

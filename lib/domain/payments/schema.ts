@@ -39,7 +39,7 @@ export const createPaymentInputSchema = z
   .object({
     ...paymentFields,
     idempotencyKey: idempotencyKeySchema,
-    /** The cycle the money is collected in (the one on screen); by default the latest cycle it pays. */
+    /** The cycle on screen when it is entered, kept for the record; by default the latest cycle it pays. */
     cycleId: objectIdSchema.optional(),
   })
   .refine(distinctAllocations, DISTINCT_MESSAGE);
@@ -79,22 +79,21 @@ export interface Payment {
   idempotencyKey: string;
   allocations: PaymentAllocation[];
   /**
-   * The cycle the money was collected in — its treasury counts the whole
-   * payment, arrears of earlier cycles included. Null on payments recorded
-   * before arrears: each allocation counts in its own charge's cycle.
+   * The cycle on screen when the payment was entered — for the record only.
+   * The money counts in each charge's own cycle: arrears of 2026 paid from
+   * 2027 are 2026 income, and raise the start 2027 carries over. Null on
+   * payments entered before this was kept.
    */
   cycleId: string | null;
   createdBy: string;
 }
 
-/** What a payment brings into `cycleId`'s treasury. */
+/** What a payment brings into `cycleId`'s treasury: what it pays on that cycle's charges, whenever paid. */
 export function incomeInCycle(payment: Payment, cycleId: string): number {
-  if (payment.cycleId) return payment.cycleId === cycleId ? payment.amountMillimes : 0;
   return payment.allocations.reduce((sum, a) => (a.cycleId === cycleId ? sum + a.amountMillimes : sum), 0);
 }
 
-/** The allocations `cycleId` shows for a payment: all of them in the cycle it was collected in. */
+/** The part of a payment that belongs to `cycleId`: what it pays on that cycle's charges. */
 export function allocationsInCycle(payment: Payment, cycleId: string): PaymentAllocation[] {
-  if (payment.cycleId) return payment.cycleId === cycleId ? payment.allocations : [];
   return payment.allocations.filter((a) => a.cycleId === cycleId);
 }

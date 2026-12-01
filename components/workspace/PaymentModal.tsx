@@ -275,7 +275,7 @@ export function PaymentModal({
         <input type="hidden" name="residenceId" value={residenceId} />
         <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
         {payment && <input type="hidden" name="paymentId" value={payment.id} />}
-        {/* The money counts in the cycle on screen, arrears included. */}
+        {/* Kept for the record; the money counts in each charge's own cycle. */}
         <ViewedCycleField />
 
         <div className="grid grid-cols-2 gap-3">

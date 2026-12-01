@@ -305,7 +305,7 @@ export async function buildResidenceWorkbook(
         number: numberOf.get(p.id),
         date: p.date,
         cycles: [...new Set(p.allocations.map((a) => cycleName.get(a.cycleId) ?? ""))].join(", "),
-        // Empty for payments from before arrears: each part counts in its own charge's cycle.
+        // The cycle it was entered from, for the record; empty on older payments.
         collectedIn: p.cycleId ? (cycleName.get(p.cycleId) ?? "") : "",
         lots: [...p.allocations].sort((a, b) => lotOrder(a.lotId, b.lotId)).map((a) => codeOf(a.lotId)).join(", "),
         payer: p.payerName ?? "",

@@ -368,12 +368,13 @@ describe("arrears", () => {
     ]);
   });
 
-  it("counts arrears paid now in the cycle collecting them — the closed cycle's balance stays", async () => {
+  it("counts arrears paid later in the cycle that billed them — its balance rises, and the next start with it", async () => {
     const { session, residence, c2026, c2027, row } = await twoCycles();
-    const closing2026 = (await cycles.computeCycleTreasury(residence.id, c2026)).closingBalanceMillimes;
+    const treasury = (cycle: typeof c2026) => cycles.computeCycleTreasury(residence.id, cycle);
+    const closing2026 = (await treasury(c2026)).closingBalanceMillimes;
     const a11 = await row(c2027.id, "A11");
 
-    // One year paid in 2027: the oldest charge, 2026's.
+    // Paid from 2027: one year, the oldest charge (2026's).
     const paid = unwrap(
       await payments.recordPayment(session, residence.id, {
         date: "2027-02-01",
@@ -386,15 +387,30 @@ describe("arrears", () => {
     expect(paid.cycleId).toBe(c2027.id);
     expect(await row(c2026.id, "A11")).toMatchObject({ status: "PAID" });
     expect(await row(c2027.id, "A11")).toMatchObject({ arrearsMillimes: 0, paidMillimes: 0, status: "UNPAID" });
-    expect((await cycles.computeCycleTreasury(residence.id, c2026)).closingBalanceMillimes).toBe(closing2026);
-    expect((await cycles.computeCycleTreasury(residence.id, c2027)).incomeMillimes).toBe(1_000_000);
-    expect(unwrap(await payments.listPaymentsForCycle(session, residence.id, c2027.id)).map((p) => p.id)).toEqual([
+    expect((await treasury(c2026)).closingBalanceMillimes).toBe(closing2026 + 1_000_000);
+    expect(await treasury(c2027)).toMatchObject({ openingBalanceMillimes: closing2026 + 1_000_000, incomeMillimes: 0 });
+    expect(unwrap(await payments.listPaymentsForCycle(session, residence.id, c2026.id)).map((p) => p.id)).toContain(
       paid.id,
-    ]);
-    expect(unwrap(await payments.listPaymentsForCycle(session, residence.id, c2026.id))).toHaveLength(2);
+    );
+    expect(unwrap(await payments.listPaymentsForCycle(session, residence.id, c2027.id))).toHaveLength(0);
+  });
 
-    // Deleting 2027 takes the payment with it: 2026's charge is owed again.
-    unwrap(await cycles.deleteCycle(session, residence.id, { cycleId: c2027.id }));
-    expect(await row(c2026.id, "A11")).toMatchObject({ paidMillimes: 0, status: "UNPAID" });
+  it("deleting a cycle gives back what its payments paid on other cycles' charges", async () => {
+    const { session, residence, c2026, c2027, row } = await twoCycles();
+    const a11 = await row(c2027.id, "A11");
+    unwrap(
+      await payments.recordPayment(session, residence.id, {
+        date: "2027-02-01",
+        method: "CASH",
+        idempotencyKey: key(),
+        allocations: [
+          { assessmentId: a11.arrears[0].assessmentId, amountMillimes: "1000" },
+          { assessmentId: a11.assessmentId, amountMillimes: "400" },
+        ],
+      }),
+    );
+    expect(await row(c2027.id, "A11")).toMatchObject({ paidMillimes: 400_000 });
+    unwrap(await cycles.deleteCycle(session, residence.id, { cycleId: c2026.id }));
+    expect(await row(c2027.id, "A11")).toMatchObject({ paidMillimes: 0, status: "UNPAID" });
   });
 });
