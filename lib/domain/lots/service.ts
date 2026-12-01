@@ -22,7 +22,7 @@ export type Result<T> =
   | { ok: true; data: T }
   | {
       ok: false;
-      code: "VALIDATION_ERROR" | "NOT_FOUND" | "DUPLICATE_CODE" | "CHARGE_BELOW_PAID" | "HAS_HISTORY";
+      code: "VALIDATION_ERROR" | "NOT_FOUND" | "DUPLICATE_CODE" | "CHARGE_BELOW_PAID" | "HAS_PAYMENTS";
       message: string;
     };
 
@@ -205,44 +205,74 @@ export async function updateLot(
 
 class ChargeBelowPaidError extends Error {}
 
+/** What removing a lot did: erased it (it had no history), or retired it from a cycle onward. */
+export interface LotRemoval {
+  lot: Lot;
+  outcome: "DELETED" | "RETIRED";
+  /** The first cycle that no longer bills the lot; null when only cycles still to open stop billing it. */
+  fromCycle: { id: string; name: string } | null;
+}
+
 /**
- * Deletes a lot created by mistake: only while nothing was ever paid on it
- * and no closed cycle billed it — the history of a real lot is never erased.
- * Its charge in the OPEN cycle is removed with it.
+ * Removes a lot from `cycleId` (the open one by default) onward. That cycle
+ * and the billed cycles after it drop the lot's charge; earlier cycles keep
+ * it, with its owners and payments, and the lot turns INACTIVE so cycles
+ * still to open do not bill it — a temporary lot or a merged unit leaves the
+ * present without erasing the past. From a draft or no cycle, only cycles
+ * still to open stop billing it. A lot left with no history (no earlier
+ * charge, no payment) is deleted outright. Refused while the lot has payments
+ * in a cycle it would leave — cancel those first.
  */
 export async function deleteLot(
   session: AuthorizedSession,
   organizationId: string,
   lotId: string,
-): Promise<Result<Lot>> {
+  cycleId?: string | null,
+): Promise<Result<LotRemoval>> {
   requireOrganization(session, organizationId);
   requirePermission(session, "lots:*");
 
   const lot = await repo.findLotById(organizationId, lotId);
   if (!lot) return { ok: false, code: "NOT_FOUND", message: "Lot not found" };
+
+  const fromCycleId = cycleId === undefined ? await defaultCycleId(organizationId) : cycleId;
+  // Billed cycles, oldest first; from a draft (or none) the removal starts after all of them.
+  const billed = (await cyclesRepo.listCycles(organizationId)).filter((c) => c.status !== "DRAFT").reverse();
+  const fromIndex = billed.findIndex((c) => c.id === fromCycleId);
+  const leaving = new Set((fromIndex === -1 ? [] : billed.slice(fromIndex)).map((c) => c.id));
   const assessments = await assessmentsRepo.listAssessmentsForLot(organizationId, lot.id);
-  const cycles = await Promise.all(assessments.map((a) => cyclesRepo.findCycleById(organizationId, a.cycleId)));
-  const billedInClosedCycle = cycles.some((c) => c && c.status === "CLOSED");
-  if (billedInClosedCycle || (await paymentsRepo.lotHasPayments(organizationId, lot.id))) {
-    return { ok: false, code: "HAS_HISTORY", message: "This lot has payments or belongs to a closed cycle" };
+  const removed = assessments.filter((a) => leaving.has(a.cycleId));
+  const kept = assessments.filter((a) => !leaving.has(a.cycleId));
+  if (removed.some((a) => a.paidMillimes > 0)) {
+    return { ok: false, code: "HAS_PAYMENTS", message: "This lot has payments in a cycle it would leave" };
   }
+  const erase = kept.length === 0 && !(await paymentsRepo.lotHasPayments(organizationId, lot.id));
+  const firstLeft = fromIndex === -1 ? null : billed[fromIndex];
 
   await withTransaction(async (dbSession) => {
-    for (const assessment of assessments) {
+    for (const assessment of removed) {
       await assessmentsRepo.deleteAssessment(organizationId, assessment.id, dbSession);
     }
-    await repo.deleteLot(organizationId, lot.id, dbSession);
+    if (erase) await repo.deleteLot(organizationId, lot.id, dbSession);
+    else await repo.setLotStatus(organizationId, lot.id, "INACTIVE", dbSession);
     await writeAuditLog(
       {
         organizationId,
         actorUserId: session.userId,
-        action: "LOT_DELETED",
+        action: erase ? "LOT_DELETED" : "LOT_RETIRED",
         entityType: "lot",
         entityId: lot.id,
-        metadata: { code: lot.code },
+        metadata: { code: lot.code, ...(erase ? {} : { cycle: firstLeft?.name ?? null }) },
       },
       dbSession,
     );
   });
-  return { ok: true, data: lot };
+  return {
+    ok: true,
+    data: {
+      lot,
+      outcome: erase ? "DELETED" : "RETIRED",
+      fromCycle: firstLeft ? { id: firstLeft.id, name: firstLeft.name } : null,
+    },
+  };
 }

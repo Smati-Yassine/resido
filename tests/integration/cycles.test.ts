@@ -138,10 +138,68 @@ describe("editing and deleting lots", () => {
         allocations: [{ assessmentId: assessmentOf("A11"), amountMillimes: "1" }],
       }),
     );
-    expect(await lots.deleteLot(session, residence.id, l.a11.id)).toMatchObject({ code: "HAS_HISTORY" });
+    expect(await lots.deleteLot(session, residence.id, l.a11.id)).toMatchObject({ code: "HAS_PAYMENTS" });
+  });
 
-    unwrap(await cycles.closeCycle(session, residence.id, { cycleId: cycle.id }));
-    expect(await lots.deleteLot(session, residence.id, l.b11.id)).toMatchObject({ code: "HAS_HISTORY" });
+  it("retires a lot from a cycle onward — earlier cycles keep it with its payments", async () => {
+    const { session, residence, cycle: c2026, assessmentOf, lots: l } = await residenceWithOpenCycle();
+    unwrap(
+      await payments.recordPayment(session, residence.id, {
+        date: "2026-02-01",
+        method: "CASH",
+        idempotencyKey: key(),
+        allocations: [{ assessmentId: assessmentOf("B11"), amountMillimes: "2000" }],
+      }),
+    );
+    unwrap(await cycles.closeCycle(session, residence.id, { cycleId: c2026.id }));
+    const draft = unwrap(await cycles.createCycle(session, residence.id, { name: "2027", startDate: "2027-01-01" }));
+    const c2027 = unwrap(await cycles.openCycle(session, residence.id, { cycleId: draft.id }));
+    const codes = async (cycleId: string) =>
+      (await overview.getLotRows(session, residence.id, cycleId)).map((r) => r.code);
+    expect(await codes(c2027.id)).toEqual(["A11", "A12", "B11"]);
+
+    // Removing it from 2026 on would drop a paid charge: refused.
+    expect(await lots.deleteLot(session, residence.id, l.b11.id, c2026.id)).toMatchObject({ code: "HAS_PAYMENTS" });
+
+    const removal = unwrap(await lots.deleteLot(session, residence.id, l.b11.id, c2027.id));
+    expect(removal).toMatchObject({ outcome: "RETIRED", fromCycle: { name: "2027" } });
+    expect(await codes(c2027.id)).toEqual(["A11", "A12"]);
+    expect(await codes(c2026.id)).toEqual(["A11", "A12", "B11"]);
+    expect((await overview.getLotRows(session, residence.id, c2026.id)).find((r) => r.code === "B11")).toMatchObject({
+      paidMillimes: 2_000_000,
+      status: "PAID",
+    });
+
+    // Cycles opened later don't bill it either.
+    unwrap(await cycles.closeCycle(session, residence.id, { cycleId: c2027.id }));
+    const next = unwrap(await cycles.createCycle(session, residence.id, { name: "2028", startDate: "2028-01-01" }));
+    const c2028 = unwrap(await cycles.openCycle(session, residence.id, { cycleId: next.id }));
+    expect(await codes(c2028.id)).toEqual(["A11", "A12"]);
+
+    // A lot billed only in the cycles it leaves, with nothing paid, is deleted outright.
+    expect(unwrap(await lots.deleteLot(session, residence.id, l.a12.id, c2026.id))).toMatchObject({
+      outcome: "DELETED",
+    });
+    expect(await codes(c2026.id)).toEqual(["A11", "B11"]);
+  });
+
+  it("charges and owners change per cycle — the earlier cycle keeps its own", async () => {
+    const { session, residence, blocA, cycle: c2026, lots: l } = await residenceWithOpenCycle();
+    unwrap(await cycles.closeCycle(session, residence.id, { cycleId: c2026.id }));
+    const draft = unwrap(await cycles.createCycle(session, residence.id, { name: "2027", startDate: "2027-01-01" }));
+    const c2027 = unwrap(await cycles.openCycle(session, residence.id, { cycleId: draft.id }));
+    unwrap(
+      await lots.updateLot(
+        session,
+        residence.id,
+        { lotId: l.a11.id, buildingId: blocA.id, code: "A11", chargeMillimes: "1250", ownerIds: [] },
+        c2027.id,
+      ),
+    );
+    const dueOf = async (cycleId: string) =>
+      (await overview.getLotRows(session, residence.id, cycleId)).find((r) => r.code === "A11")!.dueMillimes;
+    expect(await dueOf(c2026.id)).toBe(1_000_000);
+    expect(await dueOf(c2027.id)).toBe(1_250_000);
   });
 });
 

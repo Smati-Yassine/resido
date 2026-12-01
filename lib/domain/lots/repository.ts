@@ -143,6 +143,22 @@ export async function updateLot(
   }
 }
 
+/** INACTIVE: cycles still to open do not bill the lot; the cycles that billed it keep it. */
+export async function setLotStatus(
+  organizationId: string,
+  lotId: string,
+  status: Lot["status"],
+  session: ClientSession,
+): Promise<void> {
+  await (
+    await collection()
+  ).updateOne(
+    { _id: toObjectId(lotId), organizationId: toObjectId(organizationId) },
+    { $set: { status, updatedAt: new Date() } },
+    { session },
+  );
+}
+
 export async function deleteLot(organizationId: string, lotId: string, session: ClientSession): Promise<boolean> {
   const result = await (
     await collection()

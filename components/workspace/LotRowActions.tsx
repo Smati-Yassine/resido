@@ -9,10 +9,11 @@ import { deleteLotAction } from "@/lib/actions/workspace";
 import { interpolate } from "@/lib/i18n/dictionaries";
 import { LotModal, type EditableLot } from "./LotModals";
 import { ModalActions } from "./ModalActions";
+import { useViewedCycle, ViewedCycleField } from "@/components/shell/ViewedCycle";
 
 type Option = { id: string; name: string };
 
-/** Edit / delete buttons on a lot row. */
+/** Edit / remove buttons on a lot row — both act on the cycle on screen. */
 export function LotRowActions({
   residenceId,
   lot,
@@ -58,6 +59,7 @@ export function LotRowActions({
 function DeleteLotModal({ residenceId, lot, onClose }: { residenceId: string; lot: EditableLot; onClose: () => void }) {
   const { t } = useI18n();
   const [onSubmit, pending] = useActionToast(deleteLotAction, onClose);
+  const cycle = useViewedCycle();
   return (
     <Modal
       title={interpolate(t.deleteLotTitle, { code: lot.code })}
@@ -69,7 +71,12 @@ function DeleteLotModal({ residenceId, lot, onClose }: { residenceId: string; lo
       <form onSubmit={onSubmit} className="flex flex-col gap-5">
         <input type="hidden" name="residenceId" value={residenceId} />
         <input type="hidden" name="lotId" value={lot.id} />
-        <p className="text-[15px] leading-relaxed text-ink-2">{t.deleteLotText}</p>
+        <ViewedCycleField />
+        <p className="text-[15px] leading-relaxed text-ink-2">
+          {cycle && cycle.status !== "DRAFT"
+            ? interpolate(t.deleteLotText, { name: cycle.name })
+            : t.deleteLotTextFuture}
+        </p>
         <ModalActions
           onCancel={onClose}
           submitLabel={t.deleteLot}

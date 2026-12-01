@@ -2,6 +2,7 @@ import type { Cycle } from "@/lib/domain/cycles/schema";
 import type { AuthorizedSession } from "@/lib/rbac/permissions";
 import * as buildings from "@/lib/domain/buildings/service";
 import * as owners from "@/lib/domain/owners/service";
+import * as lots from "@/lib/domain/lots/service";
 import { lotOwnersInCycle } from "@/lib/domain/lots/ownership";
 import type { LotPaymentStatus } from "@/lib/domain/overview/service";
 import { activeLotsFor, lotRowsFor } from "@/lib/workspace-data";
@@ -30,7 +31,8 @@ export interface BlocSummary {
 export async function loadProperty(session: AuthorizedSession, residenceId: string, cycle: Cycle | null) {
   const [blocResult, lotResult, ownerResult, billed] = await Promise.all([
     buildings.listBuildings(session, residenceId),
-    activeLotsFor(session, residenceId),
+    // A billed cycle shows the lots it bills, retired ones too; otherwise the lots billed from now on.
+    cycle && cycle.status !== "DRAFT" ? lots.listLots(session, residenceId) : activeLotsFor(session, residenceId),
     owners.listOwners(session, residenceId),
     cycle && cycle.status !== "DRAFT" ? lotRowsFor(session, residenceId, cycle.id) : Promise.resolve(null),
   ]);

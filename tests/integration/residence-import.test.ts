@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import { DICTIONARIES } from "@/lib/i18n/dictionaries";
 import * as residences from "@/lib/domain/residences/service";
 import * as owners from "@/lib/domain/owners/service";
+import * as lots from "@/lib/domain/lots/service";
 import * as payments from "@/lib/domain/payments/service";
 import * as expenses from "@/lib/domain/expenses/service";
 import * as cycles from "@/lib/domain/cycles/service";
@@ -130,6 +131,28 @@ describe("residence export and import", () => {
     // Exported again (in English this time), the file reads back to the same records.
     const again = await exportOf(result.residence.id, importer, "en");
     expect(await planOf(again)).toEqual(await planOf(file));
+  });
+
+  it("keeps a lot retired: billed in earlier cycles, not billed by cycles opened after the import", async () => {
+    const base = await residenceWithOpenCycle();
+    const { session, residence, userId, lots: l } = base;
+    unwrap(await cycles.closeCycle(session, residence.id, { cycleId: base.cycle.id }));
+    const draft = unwrap(await cycles.createCycle(session, residence.id, { name: "2027", startDate: "2027-01-01" }));
+    const second = unwrap(await cycles.openCycle(session, residence.id, { cycleId: draft.id }));
+    unwrap(await lots.deleteLot(session, residence.id, l.b11.id, second.id));
+
+    const importer = newUserId();
+    const result = await importResidence(importer, await exportOf(residence.id, userId));
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    const copy = result.residence.id;
+    const copySession = adminSession(copy, importer);
+    expect(await figures(copy, importer)).toEqual(await figures(residence.id, userId));
+
+    const list = unwrap(await cycles.listCycles(copySession, copy));
+    unwrap(await cycles.closeCycle(copySession, copy, { cycleId: list.find((c) => c.name === "2027")!.id }));
+    const next = unwrap(await cycles.createCycle(copySession, copy, { name: "2028", startDate: "2028-01-01" }));
+    const opened = unwrap(await cycles.openCycle(copySession, copy, { cycleId: next.id }));
+    expect((await overview.getLotRows(copySession, copy, opened.id)).map((r) => r.code)).toEqual(["A11", "A12"]);
   });
 
   it("carries a cycle's starting balance over, or keeps the typed one", async () => {

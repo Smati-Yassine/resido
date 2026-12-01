@@ -691,6 +691,12 @@ export async function writeImportPlan(
       })),
     );
 
+    // A lot billed earlier but not in the latest billed cycle was retired: later cycles don't bill it.
+    const latestBilled = plan.cycles.findLastIndex((c) => c.status !== "DRAFT");
+    const billedIn = plan.lots.map(() => new Set<number>());
+    for (const c of plan.charges) billedIn[c.lot].add(c.cycle);
+    const retired = (lot: number) => billedIn[lot].size > 0 && !billedIn[lot].has(latestBilled);
+
     const lotIds = plan.lots.map(() => new ObjectId());
     await insert(
       COLLECTIONS.lots,
@@ -701,7 +707,7 @@ export async function writeImportPlan(
         ownerIds: l.owners.map((o) => ownerIds[o]),
         code: l.code,
         chargeMillimes: l.chargeMillimes,
-        status: "ACTIVE",
+        status: retired(i) ? "INACTIVE" : "ACTIVE",
         ...now,
       })),
     );

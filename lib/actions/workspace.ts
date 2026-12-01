@@ -105,9 +105,16 @@ export async function createLotAction(_: ActionResult | null, formData: FormData
 export async function deleteLotAction(_: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const { residenceId, session, t, done } = await scoped(formData);
   return guarded(t, async () => {
-    const result = await lots.deleteLot(session, residenceId, field(formData, "lotId"));
-    if (!result.ok) return { ok: false, message: result.code === "HAS_HISTORY" ? t.errLotHasHistory : t.errGeneric };
-    return done(interpolate(t.lotDeleted, { code: result.data.code }));
+    // Removed from the cycle on screen onward; earlier cycles keep the lot.
+    const result = await lots.deleteLot(session, residenceId, field(formData, "lotId"), field(formData, "cycleId") || null);
+    if (!result.ok) return { ok: false, message: result.code === "HAS_PAYMENTS" ? t.errLotHasPayments : t.errGeneric };
+    const { lot, outcome, fromCycle } = result.data;
+    if (outcome === "DELETED") return done(interpolate(t.lotDeleted, { code: lot.code }));
+    return done(
+      fromCycle
+        ? interpolate(t.lotRetired, { code: lot.code, name: fromCycle.name })
+        : interpolate(t.lotRetiredFuture, { code: lot.code }),
+    );
   });
 }
 
