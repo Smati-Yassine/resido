@@ -15,7 +15,7 @@ import { AnotherCycleOpenError } from "./repository";
 import * as assessmentsRepo from "@/lib/domain/assessments/repository";
 import * as lotsRepo from "@/lib/domain/lots/repository";
 import { writeAuditLog } from "@/lib/audit/log";
-import { sumCompletedPaymentsByCycle } from "@/lib/domain/payments/repository";
+import { listPaymentsTouchingCycle, sumCompletedPaymentsByCycle } from "@/lib/domain/payments/repository";
 import { sumRecordedExpensesByCycle } from "@/lib/domain/expenses/repository";
 
 export type Result<T> =
@@ -254,7 +254,7 @@ export async function reopenCycle(
 
 /**
  * Permanently deletes a cycle of any status, with its assessments, payments
- * and expenses. A later cycle keeps the opening balance it already carried
+ * (those collected in it too) and expenses. A later cycle keeps the opening balance it already carried
  * over — deleting history does not rewrite the present.
  */
 export async function deleteCycle(
@@ -271,7 +271,14 @@ export async function deleteCycle(
   const cycle = await repo.findCycleById(organizationId, parsed.data.cycleId);
   if (!cycle) return { ok: false, code: "NOT_FOUND", message: "Cycle not found" };
 
+  // Its payments go with it: what they paid on other cycles' charges (arrears, or charges paid here) is owed again.
+  const gone = (await listPaymentsTouchingCycle(organizationId, cycle.id)).filter((p) => p.status === "COMPLETED");
   await withTransaction(async (dbSession) => {
+    for (const payment of gone) {
+      for (const a of payment.allocations.filter((x) => x.cycleId !== cycle.id)) {
+        await assessmentsRepo.reversePaymentFromAssessment(organizationId, a.assessmentId, a.amountMillimes, dbSession);
+      }
+    }
     await repo.deleteCycleCascade(organizationId, cycle, dbSession);
     await writeAuditLog(
       {

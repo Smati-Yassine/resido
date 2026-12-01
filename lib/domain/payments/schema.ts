@@ -36,7 +36,12 @@ const distinctAllocations = <T extends { allocations: { assessmentId: string }[]
 const DISTINCT_MESSAGE = { message: "Each assessment can appear at most once per payment", path: ["allocations"] };
 
 export const createPaymentInputSchema = z
-  .object({ ...paymentFields, idempotencyKey: idempotencyKeySchema })
+  .object({
+    ...paymentFields,
+    idempotencyKey: idempotencyKeySchema,
+    /** The cycle the money is collected in (the one on screen); by default the latest cycle it pays. */
+    cycleId: objectIdSchema.optional(),
+  })
   .refine(distinctAllocations, DISTINCT_MESSAGE);
 // z.input — money fields arrive as raw decimal strings from forms.
 export type CreatePaymentInput = z.input<typeof createPaymentInputSchema>;
@@ -73,5 +78,23 @@ export interface Payment {
   cancelledReason: string | null;
   idempotencyKey: string;
   allocations: PaymentAllocation[];
+  /**
+   * The cycle the money was collected in — its treasury counts the whole
+   * payment, arrears of earlier cycles included. Null on payments recorded
+   * before arrears: each allocation counts in its own charge's cycle.
+   */
+  cycleId: string | null;
   createdBy: string;
+}
+
+/** What a payment brings into `cycleId`'s treasury. */
+export function incomeInCycle(payment: Payment, cycleId: string): number {
+  if (payment.cycleId) return payment.cycleId === cycleId ? payment.amountMillimes : 0;
+  return payment.allocations.reduce((sum, a) => (a.cycleId === cycleId ? sum + a.amountMillimes : sum), 0);
+}
+
+/** The allocations `cycleId` shows for a payment: all of them in the cycle it was collected in. */
+export function allocationsInCycle(payment: Payment, cycleId: string): PaymentAllocation[] {
+  if (payment.cycleId) return payment.cycleId === cycleId ? payment.allocations : [];
+  return payment.allocations.filter((a) => a.cycleId === cycleId);
 }

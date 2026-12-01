@@ -59,7 +59,11 @@ export async function loadProperty(session: AuthorizedSession, residenceId: stri
       (blocIndex.get(a.buildingId ?? "") ?? -1) - (blocIndex.get(b.buildingId ?? "") ?? -1) ||
       a.code.localeCompare(b.code, "fr", { numeric: true }),
   );
-  const chargeOf = (lotId: string, fallback: number) => rowByLot.get(lotId)?.dueMillimes ?? fallback;
+  // What a lot owes in the cycle: its charge there and the arrears carried in from earlier cycles.
+  const chargeOf = (lotId: string, fallback: number) => {
+    const row = rowByLot.get(lotId);
+    return row ? row.dueMillimes + row.arrearsMillimes : fallback;
+  };
   const paidOf = (lotId: string) => rowByLot.get(lotId)?.paidMillimes ?? 0;
 
   const lotItems: LotItem[] = sortedLots.map((lot) => {
@@ -72,13 +76,15 @@ export async function loadProperty(session: AuthorizedSession, residenceId: stri
       blocName: lot.buildingId ? (blocName.get(lot.buildingId) ?? "") : "",
       ownerName: owned.length ? owned.map((o) => o.name).join(" & ") : null,
       chargeMillimes: chargeOf(lot.id, lot.chargeMillimes),
+      arrearsMillimes: row?.arrearsMillimes ?? 0,
       paidMillimes: row ? row.paidMillimes : null,
       status: row?.status ?? null,
       edit: {
         id: lot.id,
         code: lot.code,
         buildingId: lot.buildingId,
-        chargeMillimes: chargeOf(lot.id, lot.chargeMillimes),
+        // The form edits the cycle's own charge, arrears aside.
+        chargeMillimes: row?.dueMillimes ?? lot.chargeMillimes,
         ownerIds: owned.map((o) => o.id),
       },
     };

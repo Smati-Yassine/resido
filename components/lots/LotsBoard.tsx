@@ -10,6 +10,7 @@ import { LotRowActions } from "@/components/workspace/LotRowActions";
 import type { EditableLot } from "@/components/workspace/LotModals";
 import { formatAmount, formatMoney, initials, percent } from "@/lib/format";
 import { fold } from "@/lib/text";
+import { interpolate } from "@/lib/i18n/dictionaries";
 
 type Status = "PAID" | "PARTIAL" | "UNPAID";
 const TONE: Record<Status, BadgeTone> = { PAID: "paid", PARTIAL: "partial", UNPAID: "unpaid" };
@@ -21,8 +22,10 @@ export interface LotItem {
   blocId: string | null;
   blocName: string;
   ownerName: string | null;
-  /** What the cycle bills the lot — its annual charge outside a billed cycle. */
+  /** What the cycle bills the lot, arrears of earlier cycles included — its annual charge outside a billed cycle. */
   chargeMillimes: number;
+  /** The part of `chargeMillimes` carried over unpaid from earlier cycles. */
+  arrearsMillimes: number;
   /** Null outside a billed cycle (nothing is paid in a draft). */
   paidMillimes: number | null;
   status: Status | null;
@@ -150,6 +153,11 @@ export function LotsBoard({
                 {/* Stacked (a phone), a billed lot shows what is left to pay; the charge and the paid part are for the full table. */}
                 <span className={`num text-right ${billed ? "cell-wide" : "cell-figure"}`}>
                   {formatMoney(lot.chargeMillimes, currency)}
+                  {lot.arrearsMillimes > 0 && (
+                    <span className="block text-xs font-semibold text-neg">
+                      {interpolate(t.arrearsIncluded, { amount: formatAmount(lot.arrearsMillimes, currency) })}
+                    </span>
+                  )}
                 </span>
                 {billed && (
                   <span className="cell-wide num text-pos text-right">

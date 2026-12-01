@@ -15,6 +15,8 @@ import {
 import * as lots from "@/lib/domain/lots/service";
 import { loadProperty } from "@/lib/property/load";
 import { lotRowsFor } from "@/lib/workspace-data";
+import { chargeLabels } from "@/lib/lot-rows";
+import { allocationsInCycle } from "@/lib/domain/payments/schema";
 
 /** One lot line of the property sheet — the residence's ledger, by bloc. */
 export interface PrintLot {
@@ -81,7 +83,7 @@ export async function loadPrintData(
   const phoneOf = new Map(property.ownerItems.map((o) => [o.id, o.phone]));
   const methodsOf = new Map<string, Set<PaymentMethod>>();
   for (const p of paymentList) {
-    for (const a of p.allocations.filter((x) => x.cycleId === cycle.id)) {
+    for (const a of allocationsInCycle(p, cycle.id)) {
       const set = methodsOf.get(a.lotId) ?? new Set<PaymentMethod>();
       set.add(p.method);
       methodsOf.set(a.lotId, set);
@@ -113,13 +115,14 @@ export async function loadPrintData(
   // A payment's lots by their code — from the lot itself, so one whose charge was since
   // cancelled (no longer among the cycle's rows) still shows its code.
   const codeOfLot = new Map((lotList.ok ? lotList.data : []).map((l) => [l.id, l.code]));
+  const labels = chargeLabels(rows);
   const paymentRows: PrintPayment[] = paymentList
     .map((p) => {
-      const mine = p.allocations.filter((a) => a.cycleId === cycle.id);
+      const mine = allocationsInCycle(p, cycle.id);
       return {
         id: p.id,
         date: p.date,
-        lots: mine.map((a) => codeOfLot.get(a.lotId) ?? "—").join(", "),
+        lots: mine.map((a) => labels.get(a.assessmentId) ?? codeOfLot.get(a.lotId) ?? "—").join(", "),
         payer: p.payerName ?? "",
         method: p.method,
         note: p.note ?? "",

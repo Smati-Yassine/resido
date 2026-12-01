@@ -91,6 +91,16 @@ export async function listAssessmentsForCycle(organizationId: string, cycleId: s
   return docs.map(toDomain);
 }
 
+export async function listAssessmentsForCycles(organizationId: string, cycleIds: string[]): Promise<Assessment[]> {
+  if (cycleIds.length === 0) return [];
+  const docs = await (
+    await collection()
+  )
+    .find({ organizationId: toObjectId(organizationId), cycleId: { $in: cycleIds.map(toObjectId) } })
+    .toArray();
+  return docs.map(toDomain);
+}
+
 export async function listAssessmentsForLot(organizationId: string, lotId: string): Promise<Assessment[]> {
   const docs = await (
     await collection()

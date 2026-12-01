@@ -19,7 +19,8 @@ setupTestDb();
 /**
  * A residence with some history: a closed cycle with co-owned and partly
  * paid lots, a payment across two lots, an expense; an open cycle carrying
- * its balance over, paid into; and a draft cycle after it.
+ * its balance over, paid into — arrears of the closed one too; and a draft
+ * cycle after it.
  */
 async function residenceWithHistory() {
   const base = await residenceWithOpenCycle();
@@ -62,6 +63,18 @@ async function residenceWithHistory() {
       method: "CASH",
       idempotencyKey: key(),
       allocations: [{ assessmentId: rows.find((r) => r.code === "B11")!.assessmentId, amountMillimes: "2000" }],
+    }),
+  );
+  // Part of A12's 2026 arrears, collected in 2027.
+  unwrap(
+    await payments.recordPayment(session, id, {
+      date: "2027-02-10",
+      method: "BANK_TRANSFER",
+      cycleId: second.id,
+      idempotencyKey: key(),
+      allocations: [
+        { assessmentId: rows.find((r) => r.code === "A12")!.arrears[0].assessmentId, amountMillimes: "100" },
+      ],
     }),
   );
   unwrap(await cycles.createCycle(session, id, { name: "2028", startDate: "2028-01-01" }));
@@ -122,7 +135,7 @@ describe("residence export and import", () => {
     if (!result.ok) throw new Error(JSON.stringify(result.issues));
     expect(result.residence.name).toBe("Résidence Test");
     expect(result.residence.slug).not.toBe(residence.slug);
-    expect(result.counts).toEqual({ blocs: 2, lots: 3, owners: 2, cycles: 3, payments: 2, expenses: 1 });
+    expect(result.counts).toEqual({ blocs: 2, lots: 3, owners: 2, cycles: 3, payments: 3, expenses: 1 });
 
     // The importer owns the new residence; the original is untouched.
     expect((await residences.listResidenceCards(importer)).map((r) => r.name)).toEqual(["Résidence Test"]);

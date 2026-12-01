@@ -256,16 +256,18 @@ export async function buildResidenceWorkbook(
     }),
   );
 
+  // How each charge was paid — by any payment, arrears paid in a later cycle too.
+  const methods = new Map<string, Set<PaymentMethod>>();
+  for (const p of payments) {
+    for (const a of p.allocations) {
+      methods.set(a.assessmentId, (methods.get(a.assessmentId) ?? new Set()).add(p.method));
+    }
+  }
+
   /* ---------- Charges: every lot of every cycle, who owned it, what it paid and how ---------- */
   table(
     "charges",
-    perCycle.flatMap(({ cycle, assessments, payments: paid }) => {
-      const methods = new Map<string, Set<PaymentMethod>>();
-      for (const p of paid) {
-        for (const a of p.allocations.filter((x) => x.cycleId === cycle.id)) {
-          methods.set(a.assessmentId, (methods.get(a.assessmentId) ?? new Set()).add(p.method));
-        }
-      }
+    perCycle.flatMap(({ cycle, assessments }) => {
       return [...assessments]
         .sort((a, b) => lotOrder(a.lotId, b.lotId))
         .map((a) => {
@@ -303,6 +305,8 @@ export async function buildResidenceWorkbook(
         number: numberOf.get(p.id),
         date: p.date,
         cycles: [...new Set(p.allocations.map((a) => cycleName.get(a.cycleId) ?? ""))].join(", "),
+        // Empty for payments from before arrears: each part counts in its own charge's cycle.
+        collectedIn: p.cycleId ? (cycleName.get(p.cycleId) ?? "") : "",
         lots: [...p.allocations].sort((a, b) => lotOrder(a.lotId, b.lotId)).map((a) => codeOf(a.lotId)).join(", "),
         payer: p.payerName ?? "",
         payerRef: p.ownerId ? (refOf.get(p.ownerId) ?? "") : "",

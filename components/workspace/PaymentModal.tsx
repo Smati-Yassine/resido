@@ -17,10 +17,18 @@ import { PAYMENT_METHODS } from "@/lib/domain/payments/methods";
 import { ModalButton } from "./ModalButton";
 import { ModalActions } from "./ModalActions";
 import { fold } from "@/lib/text";
+import { ViewedCycleField } from "@/components/shell/ViewedCycle";
 
-/** A unit of the open cycle and what it still owes (a paid unit owes 0). */
+/**
+ * One charge a payment can settle and what it still owes (a paid one owes 0):
+ * a unit's charge in the cycle on screen, or — with `cycleName` — one it left
+ * unpaid in an earlier cycle (arrears).
+ */
 export interface OutstandingLot {
   assessmentId: string;
+  lotId: string;
+  /** The earlier cycle this charge is from; null for the cycle on screen. */
+  cycleName: string | null;
   code: string;
   bloc: string;
   /** Its owners in the cycle (several when co-owned). */
@@ -71,21 +79,58 @@ const MAX_RESULTS = 6;
 
 /** Lower case without accents, so "helene" finds "Hélène". */
 
-/** One unit in the search results: code, bloc, owner and what it still owes. */
-function LotOption({ lot, onPick }: { lot: OutstandingLot; onPick: () => void }) {
+/** A unit in the search results: its charges still owing, arrears first. */
+interface UnitOption {
+  lot: OutstandingLot;
+  charges: OutstandingLot[];
+  remainingMillimes: number;
+  arrearsMillimes: number;
+}
+
+/** One unit in the search results: code, bloc, owner and what it still owes, arrears included. */
+function LotOption({ unit, onPick }: { unit: UnitOption; onPick: () => void }) {
   const { t } = useI18n();
   const { code: currency } = useCurrency();
+  const { lot } = unit;
   return (
     <button type="button" role="option" aria-selected="false" className="menu-item py-2.5" onClick={onPick}>
       <span className="flex flex-col">
         <span className="text-sm font-bold">
           {lot.code} <span className="font-medium text-muted">· {lot.bloc}</span>
         </span>
-        <span className="text-xs text-muted">{lot.ownerName ?? t.noOwnerYet}</span>
+        <span className="text-xs text-muted">
+          {lot.ownerName ?? t.noOwnerYet}
+          {unit.arrearsMillimes > 0 && (
+            <span className="font-semibold text-ochre">
+              {" "}
+              · {interpolate(t.arrearsIncluded, { amount: formatAmount(unit.arrearsMillimes, currency) })}
+            </span>
+          )}
+        </span>
       </span>
-      <span className="num text-sm font-bold">{formatAmount(lot.remainingMillimes, currency)}</span>
+      <span className="num text-sm font-bold">{formatAmount(unit.remainingMillimes, currency)}</span>
     </button>
   );
+}
+
+/** A charge by its unit, and its cycle when it is arrears: "C31 (2025)". */
+function labelOf(lot: OutstandingLot): string {
+  return lot.cycleName ? `${lot.code} (${lot.cycleName})` : lot.code;
+}
+
+/** The charges not yet in the form, one option per unit, in first-seen order. */
+function unitOptions(charges: OutstandingLot[]): UnitOption[] {
+  const byLot = new Map<string, UnitOption>();
+  for (const charge of charges) {
+    const unit = byLot.get(charge.lotId) ?? { lot: charge, charges: [], remainingMillimes: 0, arrearsMillimes: 0 };
+    unit.charges.push(charge);
+    unit.remainingMillimes += charge.remainingMillimes;
+    if (charge.cycleName) unit.arrearsMillimes += charge.remainingMillimes;
+    // The unit shows as its charge in the cycle on screen when it has one.
+    if (!charge.cycleName) unit.lot = charge;
+    byLot.set(charge.lotId, unit);
+  }
+  return [...byLot.values()];
 }
 
 /**
@@ -133,31 +178,33 @@ export function PaymentModal({
   const siblings = allLots.filter((l) => l.owners.some((o) => ownerIds.has(o.id)) && !picked.includes(l.assessmentId));
   const shown = [...pickedLots, ...siblings];
 
-  // The search matches a unit code or an owner's name (ignoring case and accents).
+  // The search matches a unit code or an owner's name (ignoring case and accents); a unit
+  // comes with its arrears, so picking it settles the oldest charges first.
   const needle = fold(query.trim());
-  const available = allLots.filter((l) => !shown.includes(l));
+  const available = unitOptions(allLots.filter((l) => !shown.includes(l)));
   const codeMatches = needle
     ? available
-        .filter((l) => fold(l.code).includes(needle))
-        .sort((a, b) => Number(!fold(a.code).startsWith(needle)) - Number(!fold(b.code).startsWith(needle)))
+        .filter((u) => fold(u.lot.code).includes(needle))
+        .sort((a, b) => Number(!fold(a.lot.code).startsWith(needle)) - Number(!fold(b.lot.code).startsWith(needle)))
         .slice(0, MAX_RESULTS)
     : [];
   // An owner's name matching: every one of their unpaid units (co-owned ones too), plus a row to add them all.
-  const ownerGroups: { name: string; lots: OutstandingLot[] }[] = [];
+  const ownerGroups: { name: string; units: UnitOption[] }[] = [];
   if (needle) {
-    for (const lot of available) {
-      if (codeMatches.includes(lot)) continue;
-      for (const owner of lot.owners) {
+    for (const unit of available) {
+      if (codeMatches.includes(unit)) continue;
+      for (const owner of unit.lot.owners) {
         if (!fold(owner.name).includes(needle)) continue;
         const group = ownerGroups.find((g) => g.name === owner.name);
-        if (group) group.lots.push(lot);
-        else ownerGroups.push({ name: owner.name, lots: [lot] });
+        if (group) group.units.push(unit);
+        else ownerGroups.push({ name: owner.name, units: [unit] });
       }
     }
   }
   const noMatch = needle !== "" && codeMatches.length === 0 && ownerGroups.length === 0;
 
-  const add = (...lots: OutstandingLot[]) => {
+  const add = (...units: UnitOption[]) => {
+    const lots = units.flatMap((u) => u.charges);
     setPicked((current) => [...current, ...lots.map((l) => l.assessmentId)]);
     setAmounts((current) => ({ ...current, ...Object.fromEntries(lots.map((l) => [l.assessmentId, null])) }));
     setQuery("");
@@ -187,14 +234,14 @@ export function PaymentModal({
     for (const lot of selected) {
       const value = amountOf(lot);
       if (value === null) {
-        toast({ tone: "danger", text: interpolate(t.errAmountFor, { code: lot.code }) });
+        toast({ tone: "danger", text: interpolate(t.errAmountFor, { code: labelOf(lot) }) });
         return false;
       }
       if (value > lot.remainingMillimes) {
         toast({
           tone: "danger",
           text: interpolate(t.errAmountExceeds, {
-            code: lot.code,
+            code: labelOf(lot),
             amount: formatAmount(lot.remainingMillimes, currency),
           }),
         });
@@ -206,7 +253,7 @@ export function PaymentModal({
       JSON.stringify(
         selected.map((lot) => ({
           assessmentId: lot.assessmentId,
-          code: lot.code,
+          code: labelOf(lot),
           remaining: lot.remainingMillimes,
           amount: toDecimalString(millimes(amountOf(lot)!)),
         })),
@@ -228,6 +275,8 @@ export function PaymentModal({
         <input type="hidden" name="residenceId" value={residenceId} />
         <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
         {payment && <input type="hidden" name="paymentId" value={payment.id} />}
+        {/* The money counts in the cycle on screen, arrears included. */}
+        <ViewedCycleField />
 
         <div className="grid grid-cols-2 gap-3">
           <Field label={t.method}>
@@ -263,7 +312,7 @@ export function PaymentModal({
                   if (e.key === "Enter") {
                     e.preventDefault();
                     if (codeMatches[0]) add(codeMatches[0]);
-                    else if (ownerGroups[0]) add(...ownerGroups[0].lots);
+                    else if (ownerGroups[0]) add(...ownerGroups[0].units);
                   }
                 }}
               />
@@ -275,35 +324,35 @@ export function PaymentModal({
               role="listbox"
             >
               {noMatch && <span className="px-3 py-2.5 text-sm text-muted">{t.noLotMatch}</span>}
-              {codeMatches.map((lot) => (
-                <LotOption key={lot.assessmentId} lot={lot} onPick={() => add(lot)} />
+              {codeMatches.map((unit) => (
+                <LotOption key={unit.lot.lotId} unit={unit} onPick={() => add(unit)} />
               ))}
               {ownerGroups.map((group) => (
                 <Fragment key={group.name}>
-                  {group.lots.length > 1 && (
+                  {group.units.length > 1 && (
                     <button
                       type="button"
                       role="option"
                       aria-selected="false"
                       className="menu-item py-2.5 text-primary"
-                      onClick={() => add(...group.lots)}
+                      onClick={() => add(...group.units)}
                     >
                       <span className="flex flex-col">
                         <span className="text-sm font-bold">
-                          {interpolate(t.allLotsOf, { name: group.name, count: group.lots.length })}
+                          {interpolate(t.allLotsOf, { name: group.name, count: group.units.length })}
                         </span>
-                        <span className="text-xs text-muted">{group.lots.map((l) => l.code).join(", ")}</span>
+                        <span className="text-xs text-muted">{group.units.map((u) => u.lot.code).join(", ")}</span>
                       </span>
                       <span className="num text-sm font-bold">
                         {formatAmount(
-                          group.lots.reduce((sum, l) => sum + l.remainingMillimes, 0),
+                          group.units.reduce((sum, u) => sum + u.remainingMillimes, 0),
                           currency,
                         )}
                       </span>
                     </button>
                   )}
-                  {group.lots.map((lot) => (
-                    <LotOption key={lot.assessmentId} lot={lot} onPick={() => add(lot)} />
+                  {group.units.map((unit) => (
+                    <LotOption key={unit.lot.lotId} unit={unit} onPick={() => add(unit)} />
                   ))}
                 </Fragment>
               ))}
@@ -342,7 +391,7 @@ export function PaymentModal({
                       type="button"
                       className="check"
                       aria-pressed={on}
-                      aria-label={lot.code}
+                      aria-label={labelOf(lot)}
                       onClick={() => toggle(lot)}
                     >
                       {on && <Icon name="check" size={14} strokeWidth={3} />}
@@ -352,6 +401,11 @@ export function PaymentModal({
                         {lot.code} <span className="font-medium text-muted">· {lot.bloc}</span>
                         {lot.ownerName && <span className="font-medium text-muted"> · {lot.ownerName}</span>}
                       </span>
+                      {lot.cycleName && (
+                        <span className="text-xs font-bold text-neg">
+                          {interpolate(t.arrearsOf, { name: lot.cycleName })}
+                        </span>
+                      )}
                       {lot.partlyPaid && <span className="text-xs font-bold text-ochre">{t.partialAlready}</span>}
                     </span>
                     <span className="flex flex-col items-end gap-0.5">
@@ -365,7 +419,7 @@ export function PaymentModal({
                           <input
                             type="text"
                             inputMode="decimal"
-                            aria-label={interpolate(t.amountFor, { code: lot.code })}
+                            aria-label={interpolate(t.amountFor, { code: labelOf(lot) })}
                             value={amounts[lot.assessmentId] ?? toInputAmount(lot.remainingMillimes, currency)}
                             onChange={(event) => setAmounts((c) => ({ ...c, [lot.assessmentId]: event.target.value }))}
                           />

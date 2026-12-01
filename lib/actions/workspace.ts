@@ -157,6 +157,8 @@ export async function recordPaymentAction(_: ActionResult | null, formData: Form
       : await payments.recordPayment(session, residenceId, {
           ...content,
           idempotencyKey: field(formData, "idempotencyKey"),
+          // Collected in the cycle on screen: arrears paid now count in its treasury.
+          cycleId: field(formData, "cycleId") || undefined,
         });
     if (!result.ok) {
       if (result.code === "CYCLE_NOT_OPEN") return { ok: false, message: t.errCycleNotOpen };

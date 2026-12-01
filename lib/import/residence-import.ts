@@ -103,6 +103,8 @@ export interface ImportPlan {
     payer: string | null;
     owner: number | null;
     allocations: { charge: number; amountMillimes: Millimes }[];
+    /** The cycle the money was collected in; null: each allocation counts in its charge's cycle. */
+    collectedIn: number | null;
   }[];
   expenses: { cycle: number; date: Date; label: string; reference: string | null; amountMillimes: Millimes }[];
 }
@@ -536,6 +538,7 @@ export async function parseResidenceWorkbook(file: Buffer | ArrayBuffer): Promis
       continue;
     }
     const payer = row.text("payer") || (owner !== undefined ? plan.owners[owner].name : "");
+    const collectedIn = row.text("collectedIn") ? billedCycleOf(row, "collectedIn") : undefined;
     // Kept with wrong fields too (reported above), so its split does not fail with it.
     const index =
       plan.payments.push({
@@ -545,6 +548,7 @@ export async function parseResidenceWorkbook(file: Buffer | ArrayBuffer): Promis
         payer: payer || null,
         owner: owner ?? null,
         allocations: [],
+        collectedIn: collectedIn ?? null,
       }) - 1;
     paymentRows.set(fold(number), { row, index, amount, lots: row.text("lots"), cycles: row.text("cycles") });
   }
@@ -618,7 +622,8 @@ export async function parseResidenceWorkbook(file: Buffer | ArrayBuffer): Promis
   const income = new Map<number, number>();
   for (const p of plan.payments) {
     for (const a of p.allocations) {
-      const cycle = plan.charges[a.charge].cycle;
+      // In the cycle it was collected in; older payments, in each charge's cycle.
+      const cycle = p.collectedIn ?? plan.charges[a.charge].cycle;
       income.set(cycle, (income.get(cycle) ?? 0) + a.amountMillimes);
     }
   }
@@ -718,7 +723,8 @@ export async function writeImportPlan(
     for (const p of plan.payments) {
       for (const a of p.allocations) {
         paid[a.charge] += a.amountMillimes;
-        income[plan.charges[a.charge].cycle] += a.amountMillimes;
+        // Counted in the cycle it was collected in; older payments, in each charge's cycle.
+        income[p.collectedIn ?? plan.charges[a.charge].cycle] += a.amountMillimes;
       }
     }
     const spent = plan.cycles.map(() => 0);
@@ -793,6 +799,7 @@ export async function writeImportPlan(
           cycleId: cycleIds[plan.charges[a.charge].cycle],
           amountMillimes: a.amountMillimes,
         })),
+        ...(p.collectedIn === null ? {} : { cycleId: cycleIds[p.collectedIn] }),
         createdBy: actor,
       })),
     );

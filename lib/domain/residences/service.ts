@@ -137,6 +137,23 @@ export interface ResidenceCard extends Residence {
   outstandingMillimes: number | null;
 }
 
+/** What the lots billed in `current` still owe on earlier billed cycles — carried into it as arrears. */
+async function arrearsInto(organizationId: string, cycles: Cycle[], current: Cycle): Promise<number> {
+  const earlier = cycles.filter((c) => c.status !== "DRAFT" && c.startDate.getTime() < current.startDate.getTime());
+  if (earlier.length === 0) return 0;
+  const [billed, before] = await Promise.all([
+    assessmentsRepo.listAssessmentsForCycle(organizationId, current.id),
+    assessmentsRepo.listAssessmentsForCycles(
+      organizationId,
+      earlier.map((c) => c.id),
+    ),
+  ]);
+  const lots = new Set(billed.filter((a) => a.status !== "CANCELLED").map((a) => a.lotId));
+  return before
+    .filter((a) => a.status !== "CANCELLED" && lots.has(a.lotId))
+    .reduce((n, a) => n + Math.max(0, a.amountMillimes - a.paidMillimes), 0);
+}
+
 /** The home screen: every residence the user is a member of, with its headline figures. */
 export async function listResidenceCards(userId: string): Promise<ResidenceCard[]> {
   const memberships = await membershipsRepo.listMembershipsForUser(userId);
@@ -158,7 +175,10 @@ export async function listResidenceCards(userId: string): Promise<ResidenceCard[
         const summary = await assessmentsRepo.summarizeAssessmentsForCycle(residence.id, current.id);
         if (summary.totalAmountMillimes > 0) {
           collectionRate = Math.round((summary.totalPaidMillimes / summary.totalAmountMillimes) * 100);
-          outstandingMillimes = summary.totalAmountMillimes - summary.totalPaidMillimes;
+          outstandingMillimes =
+            summary.totalAmountMillimes -
+            summary.totalPaidMillimes +
+            (await arrearsInto(residence.id, cycles, current));
         }
       }
       return {

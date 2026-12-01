@@ -3,7 +3,8 @@ import Link from "next/link";
 import { loadWorkspace, lotRowsFor, tabFromPath, loadResidence } from "@/lib/workspace";
 import { getDictionary } from "@/lib/i18n/server";
 import { cycleRange } from "@/lib/cycle-view";
-import { paymentLots } from "@/lib/lot-rows";
+import { chargeLabels, paymentLots } from "@/lib/lot-rows";
+import { allocationsInCycle } from "@/lib/domain/payments/schema";
 import { computeAllTreasuries } from "@/lib/domain/cycles/service";
 import { getExpenseMonths, totalsFromLotRows } from "@/lib/domain/overview/service";
 import { incomeByMethod, incomeInCycle, monthlyFlows } from "@/lib/domain/overview/finance";
@@ -61,13 +62,12 @@ export default async function FinancesPage({
   const expenses = months.flatMap((m) => m.items);
   const lots = paymentLots(rows);
 
-  const codeOf = new Map(rows.map((r) => [r.assessmentId, r.code]));
+  const codeOf = chargeLabels(rows);
   const movements: Movement[] = [
     ...paymentList.map((p) => ({
       id: p.id,
       kind: "in" as const,
-      label: p.allocations
-        .filter((a) => a.cycleId === cycle.id)
+      label: allocationsInCycle(p, cycle.id)
         .map((a) => codeOf.get(a.assessmentId) ?? "?")
         .join(", "),
       detail: p.payerName ?? t[`method${p.method}`],

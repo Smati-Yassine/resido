@@ -1,10 +1,7 @@
-import type { Payment, PaymentMethod } from "@/lib/domain/payments/schema";
+import { incomeInCycle, type Payment, type PaymentMethod } from "@/lib/domain/payments/schema";
 import type { Expense } from "@/lib/domain/expenses/schema";
 
-/** The part of a payment that belongs to one cycle (a payment may span cycles). */
-export function incomeInCycle(payment: Payment, cycleId: string): number {
-  return payment.allocations.reduce((sum, a) => (a.cycleId === cycleId ? sum + a.amountMillimes : sum), 0);
-}
+export { incomeInCycle };
 
 export interface MonthFlow {
   /** "YYYY-MM" */
@@ -108,12 +105,20 @@ export interface Debtor {
 
 /** Who owes the most in the cycle, by owner — co-owners together, lots without one grouped — largest first. */
 export function topDebtors(
-  rows: { ownerIds: string[]; ownerName: string | null; code: string; dueMillimes: number; paidMillimes: number }[],
+  rows: {
+    ownerIds: string[];
+    ownerName: string | null;
+    code: string;
+    dueMillimes: number;
+    paidMillimes: number;
+    arrearsMillimes?: number;
+  }[],
   limit: number,
 ): Debtor[] {
   const byOwner = new Map<string, Debtor>();
   for (const row of rows) {
-    const owed = row.dueMillimes - row.paidMillimes;
+    // This cycle's charge and the arrears carried into it.
+    const owed = row.dueMillimes - row.paidMillimes + (row.arrearsMillimes ?? 0);
     if (owed <= 0) continue;
     const key = [...row.ownerIds].sort().join(",");
     const debtor = byOwner.get(key) ?? {

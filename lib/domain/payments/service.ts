@@ -102,6 +102,29 @@ async function resolvePayer(
 }
 
 /**
+ * The cycle a payment is collected in, whose treasury counts it: the one
+ * given (the cycle on screen — arrears of earlier cycles paid from 2027 count
+ * as 2027 income, and a closed cycle's balance stays as it was closed), else
+ * the latest cycle it pays.
+ */
+async function collectionCycle(
+  organizationId: string,
+  cycleId: string | undefined,
+  allocations: ResolvedAllocation[],
+): Promise<Result<string>> {
+  if (cycleId) {
+    const cycle = await cyclesRepo.findCycleById(organizationId, cycleId);
+    if (!cycle) return { ok: false, code: "NOT_FOUND", message: "Cycle not found" };
+    if (cycle.status === "DRAFT")
+      return { ok: false, code: "CYCLE_NOT_OPEN", message: "Payments go to a billed cycle" };
+    return { ok: true, data: cycle.id };
+  }
+  const paid = new Set(allocations.map((a) => a.cycleId));
+  const latest = (await cyclesRepo.listCycles(organizationId)).find((c) => paid.has(c.id));
+  return { ok: true, data: latest!.id };
+}
+
+/**
  * Records a payment: checks every allocation's assessment exists, belongs to
  * a billed cycle and would not be overpaid, then atomically applies each
  * allocation and inserts the payment + audit log. Partial allocations are
@@ -128,6 +151,8 @@ export async function recordPayment(
 
   const resolved = await resolveAllocations(organizationId, input.allocations);
   if (!resolved.ok) return resolved;
+  const collectedIn = await collectionCycle(organizationId, input.cycleId, resolved.data);
+  if (!collectedIn.ok) return collectedIn;
   const payer = await resolvePayer(organizationId, resolved.data, input.ownerId, input.payerName);
   if (!payer.ok) return payer;
   const { owner, payerName } = payer.data;
@@ -154,6 +179,7 @@ export async function recordPayment(
           note: input.note || null,
           idempotencyKey: input.idempotencyKey,
           allocations: resolved.data,
+          cycleId: collectedIn.data,
           createdBy: session.userId,
         },
         dbSession,

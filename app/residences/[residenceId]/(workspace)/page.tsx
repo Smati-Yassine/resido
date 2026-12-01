@@ -8,7 +8,7 @@ import { formatAmount, formatDateTime, formatMoney, formatMonthShort, percent } 
 import { cycleRange } from "@/lib/cycle-view";
 import { paymentLots } from "@/lib/lot-rows";
 import { computeAllTreasuries } from "@/lib/domain/cycles/service";
-import { getExpenseMonths, progressByBloc, totalsFromLotRows } from "@/lib/domain/overview/service";
+import { getExpenseMonths, owedMillimes, progressByBloc, totalsFromLotRows } from "@/lib/domain/overview/service";
 import { collectedBy, collectionCurve, percentChange, spentBy, topDebtors } from "@/lib/domain/overview/finance";
 import * as payments from "@/lib/domain/payments/service";
 import { listAuditLog } from "@/lib/audit/log";
@@ -318,7 +318,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
                       title={interpolate(t.lotTileTitle, {
                         code: r.code,
                         owner: r.ownerName ?? t.noOwnerLabel,
-                        amount: money(r.dueMillimes - r.paidMillimes),
+                        amount: money(owedMillimes(r)),
                       })}
                     >
                       {r.code}
