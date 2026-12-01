@@ -183,12 +183,19 @@ export default async function DashboardPage({ params, searchParams }: PageProps<
             foot={`${totals.lotCount} ${t.lotsWord}`}
             delta={<Delta value={percentChange(totals.expectedMillimes, before?.expectedMillimes)} label={vs} />}
           />
+          {/* Every payment collected in the cycle — earlier cycles' charges and other income too —
+              like its treasury; what its own charges got is the gauge's. */}
           <Figure
             label={t.kpiCollected}
-            value={formatMoney(totals.collectedMillimes, currency)}
+            value={formatMoney(treasury.incomeMillimes, currency)}
             unit={currencySymbol(currency)}
             valueClassName="text-pos"
-            delta={<Delta value={percentChange(totals.collectedMillimes, before?.collectedMillimes)} label={vs} />}
+            foot={
+              treasury.incomeMillimes !== totals.collectedMillimes
+                ? interpolate(t.collectedOnCharges, { amount: money(totals.collectedMillimes) })
+                : undefined
+            }
+            delta={<Delta value={percentChange(treasury.incomeMillimes, before?.collectedMillimes)} label={vs} />}
           />
           <Figure
             label={t.kpiOutstanding}

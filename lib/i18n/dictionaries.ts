@@ -549,6 +549,7 @@ const fr = {
   // Dashboard
   kpiExpected: "Charges appelées",
   kpiCollected: "Encaissé",
+  collectedOnCharges: "dont {amount} sur les charges du cycle",
   kpiOutstanding: "Reste à encaisser",
   kpiRate: "Taux de recouvrement",
   dtLots: "{cur} · {count} lots",
@@ -1339,6 +1340,7 @@ const en: Dictionary = {
 
   kpiExpected: "Charges billed",
   kpiCollected: "Collected",
+  collectedOnCharges: "{amount} of it on the cycle's charges",
   kpiOutstanding: "Still to collect",
   kpiRate: "Collection rate",
   dtLots: "{cur} · {count} units",
