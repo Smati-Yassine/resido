@@ -36,7 +36,8 @@ test("a residence from nothing to a closed cycle", async ({ page }) => {
     await dialog(page).locator("input[name=charge]").fill("1200");
     await dialog(page).getByRole("button", { name: "Ajouter un lot" }).click();
     await expectToast(page);
-    await expect(page.locator(".data-row").filter({ hasText: "T1" })).toBeVisible();
+    // The lots page is a plan of the residence: one card per lot.
+    await expect(page.locator(".plan-lot").filter({ hasText: "T1" })).toBeVisible();
   });
 
   await test.step("create the first cycle and open it", async () => {
@@ -51,7 +52,8 @@ test("a residence from nothing to a closed cycle", async ({ page }) => {
     await expectToast(page, "Cycle E2E ouvert");
     // Opened, the cycle bills the lot its annual charge.
     await page.goto(base);
-    const expected = page.locator(".kpi").filter({ hasText: "Charges appelées" });
+    // The dashboard's figures: nothing collected yet, of the lot's 1 200 billed.
+    const expected = page.locator(".strip").filter({ hasText: "Encaissé" });
     await expect(expected).toContainText(amount("1 200.000"));
   });
 
@@ -68,7 +70,7 @@ test("a residence from nothing to a closed cycle", async ({ page }) => {
     const row = page.locator(".data-row").filter({ hasText: "T1" });
     await expect(row).toContainText(amount("1 200.000"));
     await page.goto(`${base}/property/lots`);
-    await expect(page.locator(".data-row").filter({ hasText: "T1" })).toContainText("Payé");
+    await expect(page.locator(".plan-lot").filter({ hasText: "T1" })).toContainText("Payé");
   });
 
   await test.step("record an expense", async () => {

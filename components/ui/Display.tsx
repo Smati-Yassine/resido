@@ -12,9 +12,9 @@ export function PageHeader({
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        {subtitle && <span className="subtle">{subtitle}</span>}
+      <div className="flex min-w-0 flex-col gap-1">
         <h1 className="h-page">{title}</h1>
+        {subtitle && <span className="subtle text-[13.5px]">{subtitle}</span>}
       </div>
       {actions && <div className="page-actions">{actions}</div>}
     </div>

@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Fraunces, Manrope } from "next/font/google";
+import { Fraunces, Geist, Geist_Mono } from "next/font/google";
 import { getDictionary, getPreferences } from "@/lib/i18n/server";
 import { I18nProvider } from "@/components/ui/I18nProvider";
 import { ToastProvider } from "@/components/ui/Toaster";
@@ -8,7 +8,9 @@ import { HOME_DESCRIPTION, HOME_TITLE, SITE_NAME, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"], axes: ["opsz"] });
-const manrope = Manrope({ variable: "--font-manrope", subsets: ["latin"] });
+// Geist for everything; Fraunces only for the "R" brand mark.
+const geist = Geist({ variable: "--font-geist", subsets: ["latin"] });
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 /**
  * Defaults for every page: each sets its own title (shown as "<title> · Résido"),
@@ -52,7 +54,7 @@ export async function generateViewport(): Promise<Viewport> {
     initialScale: 1,
     viewportFit: "cover",
     // --surface-2 of each theme (a meta tag cannot read the CSS tokens).
-    themeColor: theme === "dark" ? "#1c2129" : "#fbf9f5",
+    themeColor: theme === "dark" ? "#111113" : "#ffffff",
     colorScheme: theme,
   };
 }
@@ -61,7 +63,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const { theme } = await getPreferences();
   const { t, locale } = await getDictionary();
   return (
-    <html lang={locale} data-theme={theme} className={`${fraunces.variable} ${manrope.variable}`}>
+    <html lang={locale} data-theme={theme} className={`${fraunces.variable} ${geist.variable} ${geistMono.variable}`}>
       <body>
         <I18nProvider t={t} locale={locale}>
           <ToastProvider>

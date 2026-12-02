@@ -49,10 +49,10 @@ export function ResidenceShell({
   return (
     <ResidenceBaseProvider base={base}>
       <div className="shell" data-collapsed={collapsed}>
+        {/* Phones only: brand, switchers and account in one bar (see .shell-header). */}
         <header className="shell-header">
           <Link href="/residences" className="shell-brand" aria-label={t.allResidences}>
             <span className="brand-mark shrink-0">R</span>
-            <span className="shell-brand-name font-display text-[22px] font-semibold">Résido</span>
           </Link>
           <div className="shell-context">{switchers}</div>
           <div className="shell-account">{userMenu}</div>
@@ -60,23 +60,18 @@ export function ResidenceShell({
 
         <div className="shell-body">
           <aside className="side">
-            <SideNav
-              lotCount={lotCount}
-              unpaidCount={unpaidCount}
-              footer={
-                <button
-                  type="button"
-                  className="side-item side-toggle text-muted"
-                  title={toggleLabel}
-                  aria-label={toggleLabel}
-                  aria-expanded={!collapsed}
-                  onClick={toggle}
-                >
-                  <Icon name={collapsed ? "panelExpand" : "panelCollapse"} size={19} />
-                  <span className="side-text">{t.collapseMenu}</span>
-                </button>
-              }
-            />
+            <button
+              type="button"
+              className="side-edge"
+              title={toggleLabel}
+              aria-label={toggleLabel}
+              aria-expanded={!collapsed}
+              onClick={toggle}
+            >
+              <Icon name={collapsed ? "chevronRight" : "chevronLeft"} size={13} strokeWidth={2.25} />
+            </button>
+            <div className="side-context">{switchers}</div>
+            <SideNav lotCount={lotCount} unpaidCount={unpaidCount} footer={<div className="side-user">{userMenu}</div>} />
           </aside>
           <main className="scroll shell-main flex-col">{children}</main>
         </div>

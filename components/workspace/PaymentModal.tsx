@@ -65,15 +65,20 @@ export function PaymentButton({
   residenceId,
   lots,
   label,
+  lotId,
+  className,
 }: {
   residenceId: string;
   lots: OutstandingLot[];
   label?: string;
+  /** A lot to start from: its charge in this cycle, or its earlier ones when that is paid. */
+  lotId?: string;
+  className?: string;
 }) {
   const { t } = useI18n();
   return (
-    <ModalButton label={label ?? t.newPayment}>
-      {(close) => <PaymentModal residenceId={residenceId} lots={lots} onClose={close} />}
+    <ModalButton label={label ?? t.newPayment} className={className}>
+      {(close) => <PaymentModal residenceId={residenceId} lots={lots} lotId={lotId} onClose={close} />}
     </ModalButton>
   );
 }
@@ -148,10 +153,13 @@ export function PaymentModal({
   residenceId,
   lots: unitLots,
   payment,
+  lotId,
   onClose,
 }: {
   residenceId: string;
   lots: OutstandingLot[];
+  /** Start with this lot picked (see PaymentButton). */
+  lotId?: string;
   /** Given: the form edits this payment instead of recording a new one. */
   payment?: EditablePayment;
   onClose: () => void;
@@ -168,12 +176,19 @@ export function PaymentModal({
     .map((l) => ({ ...l, remainingMillimes: l.remainingMillimes + (credit.get(l.assessmentId) ?? 0) }))
     .filter((l) => l.remainingMillimes > 0);
   // Units found by search (or already in the edited payment), in the order they were added.
-  const [picked, setPicked] = useState<string[]>(() => (payment?.allocations ?? []).map((a) => a.assessmentId));
+  // Opened from a lot (lotId): its charges still owing, the one of this cycle selected — or
+  // the earlier ones when this cycle's is paid, as when a unit is picked from the search.
+  const startCharges = !payment && lotId ? unitLots.filter((l) => l.lotId === lotId && l.remainingMillimes > 0) : [];
+  const startCurrent = startCharges.filter((l) => !l.cycleName);
+  const startSelected = startCurrent.length ? startCurrent : startCharges;
+  const [picked, setPicked] = useState<string[]>(() =>
+    payment ? payment.allocations.map((a) => a.assessmentId) : startCharges.map((l) => l.assessmentId),
+  );
   // Selected units and their typed amounts; no typed amount = the full remaining due.
   const [amounts, setAmounts] = useState<Record<string, string | null>>(() =>
-    Object.fromEntries(
-      (payment?.allocations ?? []).map((a) => [a.assessmentId, toInputAmount(a.amountMillimes, currency)]),
-    ),
+    payment
+      ? Object.fromEntries(payment.allocations.map((a) => [a.assessmentId, toInputAmount(a.amountMillimes, currency)]))
+      : Object.fromEntries(startSelected.map((l) => [l.assessmentId, null])),
   );
 
   // Other income: on top of the charges, or alone; empty = none.

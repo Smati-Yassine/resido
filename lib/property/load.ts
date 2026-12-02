@@ -9,6 +9,7 @@ import { activeLotsFor, lotRowsFor } from "@/lib/workspace-data";
 import type { LotItem } from "@/components/lots/LotsBoard";
 import type { OwnerItem, OwnerLot } from "@/components/owners/OwnersBoard";
 import type { LotChoice } from "@/components/workspace/OwnerModals";
+import { paymentLots } from "@/lib/lot-rows";
 
 type Option = { id: string; name: string };
 
@@ -61,6 +62,9 @@ export async function loadProperty(session: AuthorizedSession, residenceId: stri
   );
   const chargeOf = (lotId: string, fallback: number) => rowByLot.get(lotId)?.dueMillimes ?? fallback;
   const paidOf = (lotId: string) => rowByLot.get(lotId)?.paidMillimes ?? 0;
+  // Still owed on the lot's charges of earlier cycles, payable from this one.
+  const earlierOf = (lotId: string) =>
+    (rowByLot.get(lotId)?.earlierCharges ?? []).reduce((n, a) => n + a.remainingMillimes, 0);
 
   const lotItems: LotItem[] = sortedLots.map((lot) => {
     const owned = ownersOf(lot.id);
@@ -74,6 +78,7 @@ export async function loadProperty(session: AuthorizedSession, residenceId: stri
       chargeMillimes: chargeOf(lot.id, lot.chargeMillimes),
       paidMillimes: row ? row.paidMillimes : null,
       status: row?.status ?? null,
+      earlierMillimes: earlierOf(lot.id),
       edit: {
         id: lot.id,
         code: lot.code,
@@ -102,6 +107,7 @@ export async function loadProperty(session: AuthorizedSession, residenceId: stri
       lots: held.map((l) => toOwnerLot(l, owner.id)),
       chargedMillimes: held.reduce((n, l) => n + chargeOf(l.id, billed ? 0 : l.chargeMillimes), 0),
       paidMillimes: held.reduce((n, l) => n + paidOf(l.id), 0),
+      earlierMillimes: held.reduce((n, l) => n + earlierOf(l.id), 0),
     };
   });
   // Who owes the most first while a cycle is billed; by name otherwise.
@@ -141,6 +147,8 @@ export async function loadProperty(session: AuthorizedSession, residenceId: stri
 
   return {
     billed: !!billed,
+    /** What the payment form can settle from this page (empty outside a billed cycle). */
+    paymentLots: billed ? paymentLots(billed) : [],
     blocs,
     blocSummaries,
     lotItems,

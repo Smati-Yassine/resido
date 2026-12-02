@@ -3,18 +3,17 @@ import Link from "next/link";
 import { loadWorkspace, lotRowsFor, tabFromPath, loadResidence } from "@/lib/workspace";
 import { getDictionary } from "@/lib/i18n/server";
 import { cycleRange } from "@/lib/cycle-view";
-import { chargeLabels, paymentLots } from "@/lib/lot-rows";
-import { allocationsInCycle, otherIncomeMillimes } from "@/lib/domain/payments/schema";
+import { paymentLots } from "@/lib/lot-rows";
 import { computeAllTreasuries } from "@/lib/domain/cycles/service";
-import { getExpenseMonths, totalsFromLotRows } from "@/lib/domain/overview/service";
-import { incomeByMethod, incomeInCycle, monthlyFlows } from "@/lib/domain/overview/finance";
+import { getExpenseMonths } from "@/lib/domain/overview/service";
+import { incomeByMethod, monthlyFlows } from "@/lib/domain/overview/finance";
 import * as payments from "@/lib/domain/payments/service";
 import { PageHeader } from "@/components/ui/Display";
 import { ClosedBanner, DraftCycle, NoCycle } from "@/components/workspace/CycleState";
 import { PaymentButton } from "@/components/workspace/PaymentModal";
 import { ExpenseButton } from "@/components/workspace/ExpenseModal";
 import { TreasuryLedger } from "@/components/finances/TreasuryLedger";
-import { FinanceOverview, type Movement } from "@/components/finances/FinanceOverview";
+import { FinanceOverview } from "@/components/finances/FinanceOverview";
 import { PaymentsTable } from "@/components/finances/PaymentsTable";
 import { ExpensesTable } from "@/components/finances/ExpensesTable";
 import { PrintButton } from "@/components/print/PrintButton";
@@ -50,42 +49,23 @@ export default async function FinancesPage({
   if (!cycle) return <NoCycle residenceId={residenceId} base={base} t={t} canCreate={can("cycles:manage")} />;
   if (cycle.status === "DRAFT") return <DraftCycle base={base} cycle={cycle} t={t} />;
 
-  const [rows, paymentResult, months, treasuries] = await Promise.all([
+  const previous = cycles.find((c) => c.id === cycle.previousCycleId);
+  const comparable = previous && previous.status !== "DRAFT" && tab === "overview" ? previous : null;
+  const [rows, paymentResult, months, treasuries, previousPayments, previousMonths] = await Promise.all([
     lotRowsFor(session, residenceId, cycle.id),
     payments.listPaymentsForCycle(session, residenceId, cycle.id),
     getExpenseMonths(session, residenceId, cycle.id),
     computeAllTreasuries(residenceId),
+    comparable ? payments.listPaymentsForCycle(session, residenceId, comparable.id) : Promise.resolve(null),
+    comparable ? getExpenseMonths(session, residenceId, comparable.id) : Promise.resolve(null),
   ]);
   const treasury = treasuries.get(cycle.id)!;
-  const previous = cycles.find((c) => c.id === cycle.previousCycleId);
+  // The treasury curve runs to today while the cycle runs, to its end once over.
+  const now = new Date();
+  const curveEnd = cycle.endDate && cycle.endDate.getTime() < now.getTime() ? cycle.endDate : now;
   const paymentList = paymentResult.ok ? paymentResult.data : [];
   const expenses = months.flatMap((m) => m.items);
   const lots = paymentLots(rows);
-
-  const codeOf = chargeLabels(rows);
-  const movements: Movement[] = [
-    ...paymentList.map((p) => ({
-      id: p.id,
-      kind: "in" as const,
-      label: allocationsInCycle(p, cycle.id)
-        .map((a) => codeOf.get(a.assessmentId) ?? "?")
-        .concat(p.cycleId === cycle.id && otherIncomeMillimes(p) > 0 ? [t.otherIncomeTag] : [])
-        .join(", "),
-      detail: p.payerName ?? t[`method${p.method}`],
-      date: p.date,
-      amountMillimes: incomeInCycle(p, cycle.id),
-    })),
-    ...expenses.map((e) => ({
-      id: e.id,
-      kind: "out" as const,
-      label: e.label,
-      detail: e.reference ?? "",
-      date: e.date,
-      amountMillimes: e.amountMillimes,
-    })),
-  ]
-    .sort((a, b) => b.date.getTime() - a.date.getTime())
-    .slice(0, 6);
 
   const counts: Record<Tab, number | null> = {
     overview: null,
@@ -152,17 +132,27 @@ export default async function FinancesPage({
           t={t}
           locale={locale}
           currency={currency}
+          cycleName={cycle.name}
+          start={cycle.startDate}
+          end={curveEnd}
           flows={monthlyFlows(paymentList, expenses, cycle.id, treasury.openingBalanceMillimes)}
           methods={incomeByMethod(paymentList, cycle.id)}
           openingMillimes={treasury.openingBalanceMillimes}
-          totals={totalsFromLotRows(rows)}
-          topExpenses={[...expenses].sort((a, b) => b.amountMillimes - a.amountMillimes).slice(0, 5)}
-          movements={movements}
-          hrefs={{
-            payments: tabHref("payments"),
-            expenses: tabHref("expenses"),
-            lots: href("/property/lots"),
-          }}
+          previous={
+            comparable && previousPayments?.ok && previousMonths
+              ? {
+                  name: comparable.name,
+                  start: comparable.startDate,
+                  openingMillimes: treasuries.get(comparable.id)?.openingBalanceMillimes ?? 0,
+                  flows: monthlyFlows(
+                    previousPayments.data,
+                    previousMonths.flatMap((m) => m.items),
+                    comparable.id,
+                    treasuries.get(comparable.id)?.openingBalanceMillimes ?? 0,
+                  ),
+                }
+              : null
+          }
         />
       )}
       {tab === "payments" && (

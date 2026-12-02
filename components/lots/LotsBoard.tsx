@@ -2,13 +2,15 @@
 
 import { useState } from "react";
 import { Badge, EmptyState, type BadgeTone } from "@/components/ui/Display";
-import { Icon } from "@/components/ui/Icon";
 import { useI18n } from "@/components/ui/I18nProvider";
 import { useCurrency } from "@/components/ui/CurrencyProvider";
 import { FilterChips, SearchField } from "@/components/ui/Filters";
+import { Modal } from "@/components/ui/Modal";
 import { LotRowActions } from "@/components/workspace/LotRowActions";
+import { PaymentButton, type OutstandingLot } from "@/components/workspace/PaymentModal";
 import type { EditableLot } from "@/components/workspace/LotModals";
 import { formatAmount, formatMoney, initials, percent } from "@/lib/format";
+import { interpolate } from "@/lib/i18n/dictionaries";
 import { fold } from "@/lib/text";
 
 type Status = "PAID" | "PARTIAL" | "UNPAID";
@@ -26,14 +28,27 @@ export interface LotItem {
   /** Null outside a billed cycle (nothing is paid in a draft). */
   paidMillimes: number | null;
   status: Status | null;
+  /** Still owed on the lot's charges of earlier cycles. */
+  earlierMillimes: number;
   edit: EditableLot;
 }
 
 type Option = { id: string; name: string };
 
+/** A lot code read as a floor: one letter, the floor's digit, the door ("A21" = floor 2). */
+const FLOOR = /^[A-Za-z](\d)(\d{1,2})$/;
+const floorOf = (code: string) => {
+  const m = code.match(FLOOR);
+  return m ? Number(m[1]) : null;
+};
+
 /**
- * The lots page below its header: figures, blocs (which filter), a search
- * and a status filter, then the table. Everything filters in place.
+ * The lots as a plan of the residence: each bloc whose codes give floors
+ * (A11…A52) stands as a column, floor by floor from the top; the others
+ * (shops, common parts) lie in rows underneath. A lot is a card — paid, partly
+ * paid or not, and whether it still owes an earlier cycle. Search and the
+ * status filter fade what does not match, so the building keeps its shape;
+ * a card opens the lot's panel.
  */
 export function LotsBoard({
   items,
@@ -41,62 +56,86 @@ export function LotsBoard({
   billed,
   residenceId,
   canEdit,
+  canCollect,
   owners,
+  paymentLots,
 }: {
   items: LotItem[];
   blocs: Option[];
   billed: boolean;
   residenceId: string;
   canEdit: boolean;
+  canCollect: boolean;
   owners: Option[];
+  paymentLots: OutstandingLot[];
 }) {
   const { t } = useI18n();
   const { code: currency } = useCurrency();
-  const [bloc, setBloc] = useState<string | null>(null);
   const [status, setStatus] = useState<Status | "ALL">("ALL");
   const [query, setQuery] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
 
-  const sum = (list: LotItem[], pick: (i: LotItem) => number) => list.reduce((n, i) => n + pick(i), 0);
-  const count = (list: LotItem[], s: Status) => list.filter((i) => i.status === s).length;
-
-  const inBloc = bloc ? items.filter((i) => i.blocId === bloc) : items;
   const q = fold(query.trim());
-  const shown = inBloc.filter(
-    (i) =>
-      (status === "ALL" || i.status === status) &&
-      (!q || fold(i.code).includes(q) || (!!i.ownerName && fold(i.ownerName).includes(q))),
-  );
+  const matches = (i: LotItem) =>
+    (status === "ALL" || i.status === status) && (!q || fold(i.code).includes(q) || (!!i.ownerName && fold(i.ownerName).includes(q)));
+  const count = (s: Status) => items.filter((i) => i.status === s).length;
+  const sum = (list: LotItem[], pick: (i: LotItem) => number) => list.reduce((n, i) => n + pick(i), 0);
 
-  const grid = billed
-    ? canEdit
-      ? "grid-cols-[minmax(110px,1fr)_minmax(0,1.5fr)_repeat(3,minmax(0,1fr))_minmax(0,0.8fr)_84px]"
-      : "grid-cols-[minmax(110px,1fr)_minmax(0,1.5fr)_repeat(3,minmax(0,1fr))_minmax(0,0.8fr)]"
-    : canEdit
-      ? "grid-cols-[minmax(110px,1fr)_minmax(0,1.6fr)_minmax(0,1fr)_84px]"
-      : "grid-cols-[minmax(110px,1fr)_minmax(0,1.6fr)_minmax(0,1fr)]";
+  const groups = blocs
+    .map((b) => ({ bloc: b, lots: items.filter((i) => i.blocId === b.id) }))
+    .filter((g) => g.lots.length > 0);
+  const towers = groups.filter((g) => g.lots.every((l) => floorOf(l.code) !== null));
+  const rows = groups.filter((g) => !towers.includes(g));
+  const opened = items.find((i) => i.id === openId) ?? null;
+
+  if (items.length === 0) return <EmptyState text={t.noMatch} />;
+
+  const head = (name: string, lots: LotItem[]) => {
+    const due = sum(lots, (l) => l.chargeMillimes);
+    const paid = sum(lots, (l) => l.paidMillimes ?? 0);
+    return (
+      <div className="plan-head">
+        <div className="flex min-w-0 flex-col">
+          <b className="truncate text-[15px] font-semibold">{name}</b>
+          <span className="text-xs text-muted">
+            {lots.length} {t.lotsWord}
+            {billed && ` · ${interpolate(t.leftShort, { amount: formatAmount(due - paid, currency) })}`}
+          </span>
+        </div>
+        {billed && <span className="num text-[20px] font-semibold tracking-tight">{percent(paid, due)} %</span>}
+      </div>
+    );
+  };
+
+  const card = (lot: LotItem) => {
+    const left = lot.chargeMillimes - (lot.paidMillimes ?? 0);
+    return (
+      <button
+        key={lot.id}
+        type="button"
+        className="plan-lot"
+        data-status={billed ? (lot.status ?? "UNPAID") : "NONE"}
+        data-earlier={lot.earlierMillimes > 0 || undefined}
+        data-dim={!matches(lot) || undefined}
+        aria-current={lot.id === openId || undefined}
+        title={[
+          lot.code,
+          lot.ownerName ?? t.noOwnerLabel,
+          billed ? `${t.colRemaining} ${formatAmount(left, currency)}` : formatAmount(lot.chargeMillimes, currency),
+        ].join(" · ")}
+        onClick={() => setOpenId(lot.id)}
+      >
+        <span className="plan-lot-code">{lot.code.replace(/^Commerce /, "Com. ")}</span>
+        <span className="plan-lot-owner">{shortName(lot.ownerName) ?? t.noOwnerLabel}</span>
+        <span className="plan-lot-amount num">
+          {!billed ? formatMoney(lot.chargeMillimes, currency) : left > 0 ? formatMoney(left, currency) : t.statusPAID}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3">
-        <BlocCard
-          name={t.allBlocs}
-          list={items}
-          billed={billed}
-          selected={bloc === null}
-          onClick={() => setBloc(null)}
-        />
-        {blocs.map((b) => (
-          <BlocCard
-            key={b.id}
-            name={b.name}
-            list={items.filter((i) => i.blocId === b.id)}
-            billed={billed}
-            selected={bloc === b.id}
-            onClick={() => setBloc(bloc === b.id ? null : b.id)}
-          />
-        ))}
-      </div>
-
       <div className="toolbar">
         <SearchField value={query} onChange={setQuery} placeholder={t.searchLots} />
         {billed && (
@@ -105,127 +144,176 @@ export function LotsBoard({
             value={status}
             onChange={setStatus}
             options={[
-              { key: "ALL", label: t.filterAll, count: inBloc.length },
-              { key: "PAID", label: t.paidPlural, count: count(inBloc, "PAID") },
-              { key: "PARTIAL", label: t.partialPlural, count: count(inBloc, "PARTIAL") },
-              { key: "UNPAID", label: t.unpaidPlural, count: count(inBloc, "UNPAID") },
+              { key: "ALL", label: t.filterAll, count: items.length },
+              { key: "PAID", label: t.paidPlural, count: count("PAID") },
+              { key: "PARTIAL", label: t.partialPlural, count: count("PARTIAL") },
+              { key: "UNPAID", label: t.unpaidPlural, count: count("UNPAID") },
             ]}
           />
         )}
+        {billed && (
+          <div className="ml-auto hidden flex-wrap gap-3.5 lg:flex">
+            <span className="legend">
+              <i className="plan-key" data-status="PAID" />
+              {t.statusPAID}
+            </span>
+            <span className="legend">
+              <i className="plan-key" data-status="PARTIAL" />
+              {t.statusPARTIAL}
+            </span>
+            <span className="legend">
+              <i className="plan-key" data-status="UNPAID" />
+              {t.statusUNPAID}
+            </span>
+            <span className="legend">
+              <i className="plan-key" data-earlier="true" />
+              {t.owesEarlier}
+            </span>
+          </div>
+        )}
       </div>
 
-      {shown.length === 0 ? (
-        <EmptyState text={t.noMatch} />
-      ) : (
-        <div className="card data-table data-table-stack">
-          <div className={`data-head ${grid}`}>
-            <span>{t.colLot}</span>
-            <span>{t.colOwner}</span>
-            <span className="text-right">{billed ? t.colCharge : t.annualTotal}</span>
-            {billed && <span className="text-right">{t.colPaid}</span>}
-            {billed && <span className="text-right">{t.colRemaining}</span>}
-            {billed && <span className="text-right">{t.colStatus}</span>}
-            {canEdit && <span />}
-          </div>
-          {shown.map((lot) => {
-            const left = lot.chargeMillimes - (lot.paidMillimes ?? 0);
+      {towers.length > 0 && (
+        <div className="plan-towers">
+          {towers.map(({ bloc, lots }) => {
+            const floors = [...new Set(lots.map((l) => floorOf(l.code)!))].sort((a, b) => b - a);
+            const width = Math.max(...floors.map((f) => lots.filter((l) => floorOf(l.code) === f).length));
             return (
-              <div key={lot.id} className={`data-row ${grid}`}>
-                <span className="cell-lead min-w-0">
-                  <span className="block font-bold">{lot.code}</span>
-                  <span className="block truncate text-xs text-muted">{lot.blocName}</span>
-                </span>
-                <span className="flex min-w-0 items-center gap-2.5">
-                  {lot.ownerName ? (
-                    <>
-                      <span className="avatar avatar-sm">{initials(lot.ownerName)}</span>
-                      <span className="truncate text-ink-2" title={lot.ownerName}>
-                        {lot.ownerName}
+              <section key={bloc.id} className="plan-bloc" aria-label={bloc.name}>
+                {head(bloc.name, lots)}
+                <div className="flex flex-col gap-1.5 p-3">
+                  {floors.map((f) => (
+                    <div key={f} className="plan-floor">
+                      <span className="plan-floor-n" title={interpolate(t.floorN, { n: f })}>
+                        {f}
                       </span>
-                    </>
-                  ) : (
-                    <span className="text-muted">—</span>
-                  )}
-                </span>
-                {/* Stacked (a phone), a billed lot shows what is left to pay; the charge and the paid part are for the full table. */}
-                <span className={`num text-right ${billed ? "cell-wide" : "cell-figure"}`}>
-                  {formatMoney(lot.chargeMillimes, currency)}
-                </span>
-                {billed && (
-                  <span className="cell-wide num text-pos text-right">
-                    {formatMoney(lot.paidMillimes ?? 0, currency)}
-                  </span>
-                )}
-                {billed && (
-                  <span className="cell-figure flex flex-col items-end gap-1.5">
-                    <span className="num font-semibold">{formatMoney(left, currency)}</span>
-                    <span className="bar bar-stack-sm block w-full max-w-[110px]">
-                      <span
-                        className="bar-fill bar-fill-pos block"
-                        style={{ width: `${percent(lot.paidMillimes ?? 0, lot.chargeMillimes)}%` }}
-                      />
-                    </span>
-                  </span>
-                )}
-                {billed && (
-                  <span className="text-right">
-                    {lot.status && <Badge tone={TONE[lot.status]}>{t[`status${lot.status}`]}</Badge>}
-                  </span>
-                )}
-                {canEdit && <LotRowActions residenceId={residenceId} blocs={blocs} owners={owners} lot={lot.edit} />}
-              </div>
+                      <div className="plan-units" style={{ gridTemplateColumns: `repeat(${width}, minmax(0, 1fr))` }}>
+                        {lots
+                          .filter((l) => floorOf(l.code) === f)
+                          .sort((a, b) => a.code.localeCompare(b.code, "fr", { numeric: true }))
+                          .map(card)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
             );
           })}
         </div>
       )}
-      <p className="text-right text-xs text-muted">
-        {shown.length} / {items.length} {t.lotsWord} ·{" "}
-        {formatAmount(
-          sum(shown, (i) => i.chargeMillimes),
-          currency,
-        )}
-      </p>
+
+      {rows.map(({ bloc, lots }) => (
+        <section key={bloc.id} className="plan-bloc" aria-label={bloc.name}>
+          {head(bloc.name, lots)}
+          <div className="plan-units p-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(124px, 1fr))` }}>
+            {lots.map(card)}
+          </div>
+        </section>
+      ))}
+
+      {opened && (
+        <Modal title={opened.code} subtitle={opened.blocName} onClose={() => setOpenId(null)}>
+          <LotPanel
+            lot={opened}
+            billed={billed}
+            residenceId={residenceId}
+            canEdit={canEdit}
+            canCollect={canCollect}
+            blocs={blocs}
+            owners={owners}
+            paymentLots={paymentLots}
+          />
+        </Modal>
+      )}
     </>
   );
 }
 
-/** A bloc as a filter: its lots, how much is collected, and the paid / partial / unpaid split. */
-function BlocCard({
-  name,
-  list,
+/** The lot's panel: owners, what it is billed and owes, earlier cycles, and what can be done. */
+function LotPanel({
+  lot,
   billed,
-  selected,
-  onClick,
+  residenceId,
+  canEdit,
+  canCollect,
+  blocs,
+  owners,
+  paymentLots,
 }: {
-  name: string;
-  list: LotItem[];
+  lot: LotItem;
   billed: boolean;
-  selected: boolean;
-  onClick: () => void;
+  residenceId: string;
+  canEdit: boolean;
+  canCollect: boolean;
+  blocs: Option[];
+  owners: Option[];
+  paymentLots: OutstandingLot[];
 }) {
   const { t } = useI18n();
-  const expected = list.reduce((n, i) => n + i.chargeMillimes, 0);
-  const paid = list.reduce((n, i) => n + (i.paidMillimes ?? 0), 0);
-  const share = (s: Status) => `${list.length ? (list.filter((i) => i.status === s).length / list.length) * 100 : 0}%`;
+  const { code: currency } = useCurrency();
+  const left = lot.chargeMillimes - (lot.paidMillimes ?? 0);
+  const names = lot.ownerName ? lot.ownerName.split(" & ") : [];
   return (
-    <button type="button" className="filter-card" aria-pressed={selected} onClick={onClick}>
-      <span className="flex items-center gap-2 text-[15px] font-bold">
-        <span className="text-primary">
-          <Icon name="bloc" size={16} />
-        </span>
-        <span className="truncate">{name}</span>
-      </span>
-      <span className="flex items-baseline justify-between gap-2 text-[13px] text-muted">
-        <span>{list.length ? `${list.length} ${t.lotsWord}` : t.emptyBloc}</span>
-        {billed && list.length > 0 && <b className="num text-ink">{percent(paid, expected)} %</b>}
-      </span>
-      {billed && list.length > 0 && (
-        <span className="bar-stack bar-stack-sm">
-          <span className="fill-paid" style={{ width: share("PAID") }} />
-          <span className="fill-partial" style={{ width: share("PARTIAL") }} />
-          <span className="fill-unpaid" style={{ width: share("UNPAID") }} />
+    <div className="flex flex-col gap-6">
+      {billed && lot.status && (
+        <span>
+          <Badge tone={TONE[lot.status]}>{t[`status${lot.status}`]}</Badge>
         </span>
       )}
-    </button>
+      <div className="flex flex-col gap-2.5">
+        <span className="text-xs font-medium text-muted">{names.length > 1 ? t.coOwners : t.colOwner}</span>
+        {names.length === 0 ? (
+          <span className="text-sm text-muted">{t.noOwnerLabel}</span>
+        ) : (
+          names.map((n) => (
+            <span key={n} className="flex items-center gap-2.5">
+              <span className="avatar avatar-sm">{initials(n)}</span>
+              <span className="font-medium">{n}</span>
+            </span>
+          ))
+        )}
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        <Figure label={billed ? t.colCharge : t.annualTotal} value={formatMoney(lot.chargeMillimes, currency)} />
+        {billed && <Figure label={t.colPaid} value={formatMoney(lot.paidMillimes ?? 0, currency)} tone="pos" />}
+        {billed && <Figure label={t.colRemaining} value={formatMoney(left, currency)} tone={left > 0 ? "neg" : undefined} />}
+      </div>
+      {lot.earlierMillimes > 0 && (
+        <p className="note" style={{ background: "var(--warn-soft)" }}>
+          {interpolate(t.earlierUnpaid, { amount: formatAmount(lot.earlierMillimes, currency) })}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {canCollect && billed && left + lot.earlierMillimes > 0 && (
+          <PaymentButton
+            residenceId={residenceId}
+            lots={paymentLots}
+            lotId={lot.id}
+            label={`${t.collect} ${formatAmount(left + lot.earlierMillimes, currency)}`}
+          />
+        )}
+        {canEdit && <LotRowActions residenceId={residenceId} blocs={blocs} owners={owners} lot={lot.edit} />}
+      </div>
+    </div>
   );
+}
+
+function Figure({ label, value, tone }: { label: string; value: string; tone?: "pos" | "neg" }) {
+  return (
+    <div className="flex flex-col gap-0.5 rounded-[10px] bg-[var(--track)] px-3 py-2.5">
+      <span className="text-xs text-muted">{label}</span>
+      <b className={`num text-[15px] font-semibold ${tone === "pos" ? "text-pos" : tone === "neg" ? "text-neg" : ""}`}>{value}</b>
+    </div>
+  );
+}
+
+/** "Leila Mansour" → "L. Mansour"; a company or co-owners keep their first name shown. */
+function shortName(name: string | null): string | null {
+  if (!name) return null;
+  const [first, ...rest] = name.split(" & ");
+  const words = first.split(" ");
+  const short = words.length > 1 && /^[A-ZÀ-Ý][a-zà-ÿ]/.test(words[0]) && !/^(SARL|SA|SUARL|Société)$/i.test(words[0])
+    ? `${words[0][0]}. ${words.slice(1).join(" ")}`
+    : first;
+  return rest.length ? `${short} +${rest.length}` : short;
 }

@@ -41,7 +41,7 @@ test("a read-only member sees the residence and can change nothing", async ({ pa
     await expect(reader.getByRole("button", { name: "Saisir une dépense" })).toHaveCount(0);
     await expect(reader.getByRole("button", { name: "Modifier le paiement" })).toHaveCount(0);
     await reader.goto(`${DEMO}/property/lots`);
-    await expect(reader.locator(".data-row").first()).toBeVisible();
+    await expect(reader.locator(".plan-lot").first()).toBeVisible();
     await expect(reader.getByRole("button", { name: "Ajouter un lot" })).toHaveCount(0);
   });
 

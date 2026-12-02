@@ -54,7 +54,7 @@ export function TreasuryLedger({
       </div>
       <div className="ledger-cell">
         <span className="ledger-label">{t.minusExpenses}</span>
-        <span className="ledger-value text-neg">{formatMoney(treasury.expenseMillimes, currency)}</span>
+        <span className="ledger-value">{formatMoney(treasury.expenseMillimes, currency)}</span>
       </div>
       <div className="ledger-cell ledger-total">
         <span className="ledger-label">= {closed ? t.closingBalance : t.currentBalance}</span>

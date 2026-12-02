@@ -1,17 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { loadWorkspace, tabFromPath, loadResidence } from "@/lib/workspace";
 import { getDictionary } from "@/lib/i18n/server";
 import { interpolate } from "@/lib/i18n/dictionaries";
-import { formatMoney, percent } from "@/lib/format";
 import { loadProperty } from "@/lib/property/load";
-import { EmptyState, PageHeader, StatCell } from "@/components/ui/Display";
+import { EmptyState, PageHeader } from "@/components/ui/Display";
 import { ClosedBanner } from "@/components/workspace/CycleState";
 import { AddLotButton, NewBlocButton } from "@/components/workspace/LotModals";
 import { NewOwnerButton } from "@/components/workspace/OwnerModals";
 import { LotsBoard } from "@/components/lots/LotsBoard";
 import { OwnersBoard } from "@/components/owners/OwnersBoard";
-import { PropertyOverview } from "@/components/property/PropertyOverview";
 import { PrintButton } from "@/components/print/PrintButton";
 import { ExportButton } from "@/components/print/ExportButton";
 import { exportHrefs } from "@/lib/export/docs";
@@ -38,9 +37,11 @@ export default async function PropertyPage({
   params,
   searchParams,
 }: PageProps<"/residences/[residenceId]/property/[[...tab]]">) {
-  const { session, residenceId, cycle, currency, can, href } = await loadWorkspace(params, searchParams);
+  const { session, residenceId, cycle, can, href } = await loadWorkspace(params, searchParams);
   const tabHref = (key: Tab) => href(key === "overview" ? "/property" : `/property/${key}`);
   const tab = tabFromPath((await params).tab, TABS, (await searchParams).tab, tabHref);
+  // The lots now open the section: the plan and its bloc headers say what the overview said.
+  if (tab === "overview") redirect(tabHref("lots"));
   const { t } = await getDictionary();
   const data = await loadProperty(session, residenceId, cycle);
   const { figures } = data;
@@ -84,32 +85,9 @@ export default async function PropertyPage({
         <EmptyState title={t.noBlocsTitle} text={t.noBlocsText} />
       ) : (
         <>
-          <section className="card ledger" aria-label={t.navProperty}>
-            <StatCell label={t.lots} value={String(figures.lots)} note={`${figures.blocs} ${t.blocsWord}`} />
-            <StatCell
-              label={t.owners}
-              value={String(figures.owners)}
-              note={figures.coOwned ? interpolate(t.coOwnedCount, { count: figures.coOwned }) : undefined}
-            />
-            <StatCell
-              label={t.assignedLots}
-              value={`${figures.assigned} / ${figures.lots}`}
-              note={`${percent(figures.assigned, figures.lots)} %`}
-            />
-            {data.billed ? (
-              <StatCell
-                label={t.kpiOutstanding}
-                value={formatMoney(figures.expectedMillimes - figures.collectedMillimes, currency)}
-                valueClass="text-neg"
-                note={interpolate(t.lotsConcerned, { count: figures.owing })}
-              />
-            ) : (
-              <StatCell label={t.annualTotal} value={formatMoney(figures.expectedMillimes, currency)} />
-            )}
-          </section>
 
           <nav className="tabs" aria-label={t.navProperty}>
-            {TABS.map((key) => (
+            {TABS.filter((key) => key !== "overview").map((key) => (
               <Link key={key} href={tabHref(key)} className="tab" aria-current={key === tab ? "page" : undefined}>
                 {labels[key]}
                 {counts[key] !== null && <span className="tab-count">{counts[key]}</span>}
@@ -118,14 +96,6 @@ export default async function PropertyPage({
           </nav>
 
           {cycle?.status === "DRAFT" && tab !== "owners" && <p className="text-muted">{t.noChargesDraft}</p>}
-          {tab === "overview" && (
-            <PropertyOverview
-              t={t}
-              currency={currency}
-              data={data}
-              hrefs={{ lots: tabHref("lots"), owners: tabHref("owners") }}
-            />
-          )}
           {tab === "lots" && (
             <LotsBoard
               items={data.lotItems}
@@ -133,7 +103,9 @@ export default async function PropertyPage({
               billed={data.billed}
               residenceId={residenceId}
               canEdit={canLots}
+              canCollect={can("payments:create")}
               owners={data.ownerOptions}
+              paymentLots={data.paymentLots}
             />
           )}
           {tab === "owners" && (
@@ -143,7 +115,9 @@ export default async function PropertyPage({
               billed={data.billed}
               residenceId={residenceId}
               canManage={canOwners}
+              canCollect={can("payments:create")}
               choices={data.choices}
+              paymentLots={data.paymentLots}
             />
           )}
         </>
