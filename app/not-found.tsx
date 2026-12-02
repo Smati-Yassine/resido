@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getSignedInUser } from "@/lib/session";
-import { getDictionary, getPreferences } from "@/lib/i18n/server";
+import { getDictionary } from "@/lib/i18n/server";
 import { Icon } from "@/components/ui/Icon";
 import { PublicShell } from "@/components/public/PublicShell";
 import { AppHeader } from "@/components/shell/AppHeader";
@@ -18,7 +18,6 @@ export const metadata: Metadata = {
 export default async function NotFound() {
   const user = await getSignedInUser();
   const { t } = await getDictionary();
-  const { theme } = await getPreferences();
   const signedIn = !!user;
 
   const body = (
@@ -38,7 +37,7 @@ export default async function NotFound() {
   if (!user) return <PublicShell t={t}>{body}</PublicShell>;
   return (
     <div className="flex min-h-full flex-col">
-      <AppHeader user={user} theme={theme} />
+      <AppHeader user={user} />
       <main className="flex flex-1 flex-col px-6 md:px-12">{body}</main>
     </div>
   );

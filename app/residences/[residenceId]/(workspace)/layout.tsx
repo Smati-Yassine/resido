@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { getDictionary, getPreferences } from "@/lib/i18n/server";
+import { getDictionary } from "@/lib/i18n/server";
 import { listMembershipsForUser } from "@/lib/domain/memberships/repository";
 import { findResidencesByIds } from "@/lib/domain/residences/repository";
 import { toCycleView } from "@/lib/cycle-view";
@@ -10,6 +10,7 @@ import { ResidenceShell } from "@/components/shell/ResidenceShell";
 import { ResidenceSwitcher } from "@/components/shell/ResidenceSwitcher";
 import { CycleSwitcher } from "@/components/shell/CycleSwitcher";
 import { UserMenu } from "@/components/shell/UserMenu";
+import { SideAccount, SideCycle, SideResidence } from "@/components/shell/SideContext";
 import { ViewedCycleProvider } from "@/components/shell/ViewedCycle";
 
 /** Inside a residence: the signed-in top bar with residence + cycle switchers, over a collapsible sidebar. */
@@ -17,7 +18,6 @@ export default async function ResidenceLayout({ children, params }: LayoutProps<
   const { residenceId: key } = await params;
   const { user, session, residence, residenceId, base, cycles } = await loadResidence(key);
   const { t } = await getDictionary();
-  const { theme } = await getPreferences();
   const collapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === SIDEBAR_COLLAPSED;
 
   const current = defaultCycle(cycles);
@@ -58,11 +58,25 @@ export default async function ResidenceLayout({ children, params }: LayoutProps<
             <CycleSwitcher cycles={cycles.map((c) => toCycleView(c, t))} defaultCycleId={current?.id ?? null} />
           </>
         }
+        sideContext={
+          <>
+            <SideResidence
+              current={{ id: residence.id, name: residence.name, city: residence.city, slug: residence.slug }}
+              lotCount={lotCount}
+              residences={residenceItems}
+            />
+            <SideCycle cycles={cycles.map((c) => toCycleView(c, t))} defaultCycleId={current?.id ?? null} />
+          </>
+        }
+        sideAccount={
+          <SideAccount
+            user={{ name: user.name, email: user.email }}
+            role={t[`role${session.role}`]}
+          />
+        }
         userMenu={
           <UserMenu
             user={{ name: user.name, email: user.email }}
-            theme={theme}
-            residences={myResidences.map((r) => ({ id: r.id, name: r.name }))}
           />
         }
       >

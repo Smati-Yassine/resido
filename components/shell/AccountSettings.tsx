@@ -35,67 +35,63 @@ interface AccountUser {
 }
 
 /**
- * Account-wide settings, opened from the user menu — a fixed-size panel with
- * tabs, like the residence settings: General (appearance), Profile, Security,
- * Data. A purge or account deletion is confirmed in a modal on top.
+ * Account-wide settings, on their own page (/account, from the account menu):
+ * General (appearance), Profile, Security, Data. A purge or account deletion
+ * is confirmed in a modal on top.
  */
-export function AccountSettingsModal({
+export function AccountSettings({
   user,
   theme,
   residences,
-  onClose,
 }: {
   user: AccountUser;
   theme: Theme;
   residences: ExportableResidence[];
-  onClose: () => void;
 }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<Tab>("general");
   const [confirm, setConfirm] = useState<Confirm>(null);
 
   return (
-    <Modal title={t.accountSettings} subtitle={user.email} size="panel" icon="user" onClose={onClose}>
-      <div className="flex min-h-0 flex-1 flex-col gap-5">
-        <SettingsTabs
-          label={t.accountSettings}
-          value={tab}
-          onChange={setTab}
-          items={[
-            { key: "general", label: t.tabGeneral },
-            { key: "profile", label: t.profile },
-            { key: "security", label: t.navSecurity },
-            { key: "data", label: t.navData },
-          ]}
-        />
+    <div className="flex min-h-0 flex-1 flex-col gap-5">
+      <SettingsTabs
+        label={t.accountSettings}
+        value={tab}
+        onChange={setTab}
+        items={[
+          { key: "general", label: t.tabGeneral },
+          { key: "profile", label: t.profile },
+          { key: "security", label: t.navSecurity },
+          { key: "data", label: t.navData },
+        ]}
+      />
 
-        {tab === "general" && <AppearanceSettings theme={theme} />}
-        {tab === "profile" && <ProfileForm user={user} />}
-        {tab === "security" && <SecurityPanel />}
-        {tab === "data" && (
-          <div className="@container">
-            <div className="grid grid-cols-1 items-start gap-5 @xl:grid-cols-2">
-              <ExportSection residences={residences} />
-              <Group title={t.dangerZone} danger>
-                <Row title={t.purgeTitle} text={t.purgeText}>
-                  <button type="button" className="btn btn-danger" onClick={() => setConfirm("purge")}>
-                    {t.purgeCta}
-                  </button>
-                </Row>
-                <Row title={t.deleteAccountTitle} text={t.deleteAccountText}>
-                  <button type="button" className="btn btn-danger-solid" onClick={() => setConfirm("delete")}>
-                    {t.deleteAccountCta}
-                  </button>
-                </Row>
-              </Group>
-            </div>
+      {tab === "general" && <AppearanceSettings theme={theme} />}
+      {tab === "profile" && <ProfileForm user={user} />}
+      {tab === "security" && <SecurityPanel />}
+      {tab === "data" && (
+        <div className="@container">
+          <div className="grid grid-cols-1 items-start gap-5 @xl:grid-cols-2">
+            <ExportSection residences={residences} />
+            <Group title={t.dangerZone} danger>
+              <Row title={t.purgeTitle} text={t.purgeText}>
+                <button type="button" className="btn btn-danger" onClick={() => setConfirm("purge")}>
+                  {t.purgeCta}
+                </button>
+              </Row>
+              <Row title={t.deleteAccountTitle} text={t.deleteAccountText}>
+                <button type="button" className="btn btn-danger-solid" onClick={() => setConfirm("delete")}>
+                  {t.deleteAccountCta}
+                </button>
+              </Row>
+            </Group>
           </div>
-        )}
-      </div>
-      {confirm && (
-        <DangerConfirm kind={confirm} email={user.email} onCancel={() => setConfirm(null)} onDone={onClose} />
+        </div>
       )}
-    </Modal>
+      {confirm && (
+        <DangerConfirm kind={confirm} email={user.email} onCancel={() => setConfirm(null)} onDone={() => setConfirm(null)} />
+      )}
+    </div>
   );
 }
 

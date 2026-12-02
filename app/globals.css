@@ -3547,9 +3547,9 @@
 
 /* ---------- v4 shell ----------
  * Computer and tablet: no top bar. The sidebar holds the context (residence,
- * then cycle), the sections, and the account at the bottom; a round button on
+ * then cycle), the sections, and the account at its foot; a round button on
  * its edge folds it to an icon strip (kept in a cookie). Tablet: always the
- * strip. Phone: the top bar and the tab bar, as before.
+ * strip. Phone: the top bar and the tab bar.
  */
 @layer components {
   .shell {
@@ -3576,9 +3576,9 @@
   }
   .side-edge {
     position: absolute;
-    top: 24px;
+    top: 22px;
     right: -12px;
-    z-index: 2;
+    z-index: 3;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -3612,44 +3612,90 @@
     }
   }
 
-  /* Residence, then cycle, stacked at the top. */
+  /* Residence, then cycle. */
   .side-context {
     display: flex;
     flex-direction: column;
     gap: 6px;
     margin-bottom: 14px;
   }
-  .side-context .header-divider {
-    display: none;
+  .side-pop {
+    position: relative;
   }
-  .side-context > div {
-    width: 100%;
+  .side-pop[data-open] {
+    z-index: 40;
   }
-  .side-context .user-trigger {
+  .side-res,
+  .side-me {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     width: 100%;
-    height: auto;
-    padding: 8px;
+    padding: 7px 8px;
+    border: 1px solid transparent;
     border-radius: 10px;
-    color: var(--muted);
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+    transition:
+      background-color 0.12s ease,
+      border-color 0.12s ease;
   }
-  .side-context .user-trigger > span:nth-child(2) {
-    flex: 1;
+  .side-res:hover,
+  .side-res[aria-expanded="true"] {
+    background: var(--surface);
+    border-color: var(--line);
   }
-  .side-context .user-trigger .tile-icon {
-    display: inline-flex;
+  .side-me:hover,
+  .side-me[aria-expanded="true"] {
+    background: var(--hover);
+  }
+  .side-res-mark {
     width: 32px;
     height: 32px;
-    border-radius: 9px;
+    flex-shrink: 0;
+    font-size: 17px;
   }
-  .side-context .btn {
+  .side-cycle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     width: 100%;
     height: 32px;
-    justify-content: flex-start;
     padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--ink-2);
+    font: inherit;
     font-size: 13px;
+    text-decoration: none;
+    cursor: pointer;
+    transition: border-color 0.12s ease;
   }
-  .side-context .btn > :last-child {
-    margin-left: auto;
+  .side-cycle:hover,
+  .side-cycle[aria-expanded="true"] {
+    border-color: var(--line-2);
+    color: var(--ink-2);
+  }
+  .side-menu {
+    position: absolute;
+    z-index: 50;
+    left: 0;
+    width: 272px;
+  }
+  .side-menu-down {
+    top: calc(100% + 6px);
+  }
+  .side-menu-up {
+    bottom: calc(100% + 6px);
+  }
+  .side-menu .menu-item {
+    padding: 7px 10px;
+  }
+  .side-menu .menu-item[aria-current="true"] {
+    background: var(--hover);
   }
 
   /* Sections */
@@ -3657,12 +3703,17 @@
     display: none;
   }
   .side-item {
+    position: relative;
     gap: 10px;
     height: 36px;
     padding: 0 10px;
     border-radius: 8px;
     font-size: 13.5px;
     font-weight: 500;
+  }
+  .side-item svg {
+    width: 17px;
+    height: 17px;
   }
   .side-item:hover {
     background: var(--hover);
@@ -3678,6 +3729,9 @@
   .side-item[aria-current="page"] svg {
     color: var(--primary);
   }
+  .side-count {
+    font-weight: 500;
+  }
   .side-count-warn {
     border-radius: 6px;
     background: var(--danger-soft);
@@ -3685,40 +3739,9 @@
     font-weight: 600;
   }
   .side-foot {
+    gap: 2px;
+    padding-top: 8px;
     border-top: 1px solid var(--line);
-  }
-
-  /* Account, at the bottom: avatar first, its menu opens upwards. */
-  .side-user .user-trigger {
-    width: 100%;
-    height: 44px;
-    padding: 0 8px;
-    justify-content: flex-start;
-    border-radius: 10px;
-    color: var(--ink);
-  }
-  .side-user .user-trigger .avatar {
-    order: -1;
-    width: 28px;
-    height: 28px;
-    font-size: 11px;
-  }
-  .side-user .user-trigger > span:first-child {
-    display: inline;
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-align: left;
-    font-size: 13px;
-    font-weight: 500;
-  }
-  .side-user [role="menu"].popover {
-    top: auto !important;
-    bottom: calc(100% + 6px) !important;
-    left: 0 !important;
-    right: auto !important;
   }
 
   /* The icon strip: folded on a computer, always on a tablet. */
@@ -3726,42 +3749,46 @@
     padding-left: calc(10px + var(--safe-left));
     padding-right: 10px;
   }
-  .shell[data-collapsed="true"] .side-context .user-trigger,
-  .shell[data-collapsed="true"] .side-user .user-trigger {
+  .shell[data-collapsed="true"] .side-hide {
+    display: none !important;
+  }
+  .shell[data-collapsed="true"] .side-res,
+  .shell[data-collapsed="true"] .side-me {
     justify-content: center;
-    padding: 6px;
+    padding: 6px 0;
   }
-  .shell[data-collapsed="true"] .side-context .user-trigger > :not(.tile-icon),
-  .shell[data-collapsed="true"] .side-user .user-trigger > :not(.avatar),
-  .shell[data-collapsed="true"] .side-context .btn > :not(:first-child) {
-    display: none;
-  }
-  .shell[data-collapsed="true"] .side-context .btn {
+  .shell[data-collapsed="true"] .side-cycle {
     justify-content: center;
     padding: 0;
-  }
-  .shell[data-collapsed="true"] .side-context .btn > :first-child {
-    display: inline;
   }
   .shell[data-collapsed="true"] .side-item {
     width: 100%;
     justify-content: center;
     padding: 0;
   }
+  .shell[data-collapsed="true"] .side-menu {
+    left: calc(100% + 10px);
+  }
+  .shell[data-collapsed="true"] .side-menu-down {
+    top: 0;
+  }
+  .shell[data-collapsed="true"] .side-menu-up {
+    bottom: 0;
+  }
   .shell[data-collapsed="true"] .side-count-warn {
     position: absolute;
     top: 1px;
-    right: 3px;
+    right: 2px;
     display: inline-flex;
     min-width: 16px;
     height: 16px;
     padding: 0 4px;
     font-size: 10px;
   }
-  .side-item {
-    position: relative;
-  }
   @media (max-width: 1023px) {
+    .shell {
+      --side-w: 68px;
+    }
     .shell .side {
       padding-left: calc(10px + var(--safe-left));
       padding-right: 10px;
@@ -3769,25 +3796,29 @@
     .shell .side-edge {
       display: none;
     }
-    .shell .side-context .user-trigger,
-    .shell .side-user .user-trigger {
+    .shell .side-hide {
+      display: none !important;
+    }
+    .shell .side-res,
+    .shell .side-me {
       justify-content: center;
-      padding: 6px;
+      padding: 6px 0;
     }
-    .shell .side-context .user-trigger > :not(.tile-icon),
-    .shell .side-user .user-trigger > :not(.avatar),
-    .shell .side-context .btn > :not(:first-child) {
-      display: none;
-    }
-    .shell .side-context .btn {
+    .shell .side-cycle {
       justify-content: center;
       padding: 0;
     }
-    .shell .side-context .btn > :first-child {
-      display: inline;
-    }
     .shell .side-item {
       width: 100%;
+    }
+    .shell .side-menu {
+      left: calc(100% + 10px);
+    }
+    .shell .side-menu-down {
+      top: 0;
+    }
+    .shell .side-menu-up {
+      bottom: 0;
     }
   }
 
@@ -3796,8 +3827,9 @@
     gap: 22px;
     padding-top: 30px;
   }
+  /* The page's content keeps a readable width; overlays (modals, panels, menus) stay full screen. */
   @media (min-width: 1024px) {
-    .shell-main > * {
+    .shell-main > :not(.modal-overlay, .menu-backdrop, .popover) {
       width: 100%;
       max-width: 1200px;
       margin-left: auto;
@@ -3805,13 +3837,6 @@
     }
   }
 }
-@layer components {
-  .side-item svg {
-    width: 17px;
-    height: 17px;
-  }
-}
-
 /* ---------- v4 charts (components/charts/TrendChart.tsx) ---------- */
 @layer components {
   .trend {
@@ -4389,6 +4414,126 @@
     }
     .month-table th {
       white-space: normal;
+    }
+  }
+}
+
+/* ---------- v4 residences list (components/residences/HomeView.tsx) ---------- */
+@layer components {
+  .res-row {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1.6fr) minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 0.9fr) auto;
+    align-items: center;
+    gap: 20px;
+    padding: 16px 20px;
+    border-top: 1px solid var(--line);
+  }
+  .res-row:first-child {
+    border-top: none;
+  }
+  .res-row:hover {
+    background: var(--row-hover);
+  }
+  .res-row-mark {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    font-size: 19px;
+  }
+  .res-row-name {
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .res-row-name:hover {
+    color: var(--primary);
+  }
+  .res-add {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 14px 20px;
+    border: none;
+    border-top: 1px dashed var(--line-2);
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+  }
+  .res-add:first-child {
+    border-top: none;
+  }
+  .res-add:hover {
+    background: var(--row-hover);
+  }
+  .res-add-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 1px dashed var(--line-2);
+    border-radius: 10px;
+    color: var(--muted);
+  }
+  .res-row {
+    grid-template-areas: "mark name cycle rate out actions";
+  }
+  .res-a-mark {
+    grid-area: mark;
+  }
+  .res-a-name {
+    grid-area: name;
+  }
+  .res-a-cycle {
+    grid-area: cycle;
+  }
+  .res-a-rate {
+    grid-area: rate;
+  }
+  .res-a-out {
+    grid-area: out;
+  }
+  .res-a-actions {
+    grid-area: actions;
+  }
+  /* Narrow: name and Open on top, the collection under it, then what is left and the actions. */
+  @media (max-width: 899px) {
+    .res-row {
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+      grid-template-areas:
+        "mark name name"
+        "rate rate rate"
+        "out out actions";
+      gap: 12px 14px;
+    }
+    .res-a-cycle {
+      display: none !important;
+    }
+    .res-a-out {
+      text-align: left;
+    }
+  }
+  .topbar {
+    height: 60px;
+    background: var(--surface);
+  }
+}
+@layer components {
+  @media (max-width: 899px) {
+    .res-a-out {
+      text-align: left !important;
+    }
+  }
+  /* Row actions (edit, delete) show on the row being pointed at; touch screens keep them. */
+  @media (hover: hover) {
+    .data-row .cell-actions {
+      opacity: 0;
+      transition: opacity 0.12s ease;
+    }
+    .data-row:hover .cell-actions,
+    .data-row .cell-actions:focus-within {
+      opacity: 1;
     }
   }
 }

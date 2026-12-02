@@ -3,10 +3,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
-import { Badge, EmptyState, StatCell } from "@/components/ui/Display";
+import { EmptyState } from "@/components/ui/Display";
 import { useI18n } from "@/components/ui/I18nProvider";
 import { FilterChips, SearchField } from "@/components/ui/Filters";
-import { Ring } from "@/components/dashboard/Charts";
 import { interpolate } from "@/lib/i18n/dictionaries";
 import { formatAmount } from "@/lib/format";
 import type { CurrencyCode } from "@/lib/currency";
@@ -66,140 +65,108 @@ export function HomeView({ residences, firstName }: { residences: ResidenceCardV
   // Residences the user created, then those they were invited to.
   const created = visible.filter((r) => r.isOwner);
   const shared = visible.filter((r) => !r.isOwner);
-  const card = (r: ResidenceCardView) => (
-    <article key={r.id} className={`card card-lift flex flex-col ${r.archived ? "opacity-85" : ""}`}>
-      <div className="flex items-start justify-between gap-3 p-6 pb-0">
-        <div className="flex min-w-0 items-center gap-3.5">
-          <span className="tile-icon">
-            <Icon name="residence" size={24} />
-          </span>
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="truncate font-display text-[22px] font-semibold tracking-tight" title={r.name}>
-              {r.name}
-            </span>
-            <span className="truncate text-sm text-muted">
-              {[r.city, r.isOwner ? t.roleCreator : (t as Record<string, string>)[`role${r.role}`]]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-          </div>
-        </div>
+  const row = (r: ResidenceCardView) => (
+    <div key={r.id} className={`res-row ${r.archived ? "opacity-80" : ""}`}>
+      <span className="brand-mark res-row-mark res-a-mark" aria-hidden="true">
+        {r.name.replace(/^Résidence\s+/i, "").charAt(0).toUpperCase() || "R"}
+      </span>
+      <div className="res-a-name flex min-w-0 flex-col">
         {r.archived ? (
-          <Badge tone="closed">{t.statusArchived}</Badge>
-        ) : r.cycleName ? (
-          <Badge tone={r.cycleIsOpen ? "open" : "closed"}>{r.cycleName}</Badge>
+          <span className="truncate text-[14.5px] font-semibold">{r.name}</span>
         ) : (
-          <Badge tone="draft">{t.noCycle}</Badge>
-        )}
-      </div>
-
-      <div className="flex items-center gap-5 px-6 py-5">
-        <Ring value={r.collectionRate} />
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-[13px] text-muted">
-            {r.cycleName
-              ? interpolate(r.cycleIsOpen ? t.cycleInProgress : t.lastCycle, { name: r.cycleName })
-              : t.noCycle}
-          </span>
-          {r.outstandingMillimes !== null && (
-            <span className="flex flex-col">
-              <span className="num text-[20px] font-bold text-neg">
-                {formatAmount(r.outstandingMillimes, r.currency)}
-              </span>
-              <span className="text-xs text-muted">{t.toCollect}</span>
-            </span>
-          )}
-        </div>
-      </div>
-
-      <div className="flex gap-5 px-6 pb-5 text-sm text-ink-2">
-        <span>
-          <b>{r.lotCount}</b> {t.lotsWord}
-        </span>
-        <span>
-          <b>{r.blocCount}</b> {t.blocsWord}
-        </span>
-      </div>
-
-      <div className="mt-auto flex items-center gap-2 border-t border-line-soft px-6 py-4">
-        {r.archived ? (
-          r.isAdmin && (
-            <button
-              type="button"
-              className="btn btn-ghost flex-1"
-              disabled={pending}
-              onClick={() => setArchived(r.id, false)}
-            >
-              {t.restore}
-            </button>
-          )
-        ) : (
-          <Link href={`/residences/${r.slug}`} className="btn btn-primary flex-1">
-            {t.open}
+          <Link href={`/residences/${r.slug}`} className="res-row-name truncate text-[14.5px] font-semibold">
+            {r.name}
           </Link>
         )}
+        <span className="truncate text-[13px] text-muted">
+          {[r.city, `${r.lotCount} ${t.lotsWord}`, r.isOwner ? t.roleCreator : (t as Record<string, string>)[`role${r.role}`]]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      </div>
+      <div className="res-a-cycle flex min-w-0 flex-col">
+        <span className="text-xs text-muted">
+          {r.archived ? t.statusArchived : r.cycleName ? (r.cycleIsOpen ? t.cycleOpenShort : t.lastCycleShort) : t.noCycle}
+        </span>
+        <span className="truncate text-[13.5px]">{r.cycleName ?? "—"}</span>
+      </div>
+      <div className="res-a-rate flex flex-col gap-1.5">
+        <span className="flex items-baseline justify-between text-xs">
+          <span className="text-muted">{t.dashCollection}</span>
+          <b className="num font-semibold">{r.collectionRate === null ? "—" : `${r.collectionRate} %`}</b>
+        </span>
+        <div className="bar">
+          <div className="bar-fill" style={{ width: `${r.collectionRate ?? 0}%` }} />
+        </div>
+      </div>
+      <div className="res-a-out flex flex-col text-right">
+        <span className="text-xs text-muted">{t.kpiOutstanding}</span>
+        <b className="num font-semibold">{r.outstandingMillimes === null ? "—" : formatAmount(r.outstandingMillimes, r.currency)}</b>
+      </div>
+      <div className="res-a-actions flex items-center justify-end gap-1">
         <button
           type="button"
-          className="icon-btn"
+          className="icon-btn icon-btn-bare"
           aria-label={`${t.settings} — ${r.name}`}
           title={t.settings}
           onClick={() => setModal({ kind: "settings", residence: r })}
         >
-          <Icon name="settings" />
+          <Icon name="settings" size={16} />
         </button>
-        {r.isAdmin && !r.archived && (
+        {r.isAdmin && (
           <button
             type="button"
-            className="icon-btn"
-            aria-label={t.archive}
-            title={t.archive}
+            className="icon-btn icon-btn-bare"
+            aria-label={`${r.archived ? t.restore : t.archive} — ${r.name}`}
+            title={r.archived ? t.restore : t.archive}
             disabled={pending}
-            onClick={() => setArchived(r.id, true)}
+            onClick={() => setArchived(r.id, !r.archived)}
           >
-            <Icon name="archive" />
+            <Icon name="archive" size={16} />
           </button>
         )}
         {r.isOwner ? (
           <button
             type="button"
-            className="icon-btn icon-btn-danger"
-            aria-label={t.delete}
+            className="icon-btn icon-btn-bare icon-btn-danger"
+            aria-label={`${t.delete} — ${r.name}`}
             title={t.delete}
             onClick={() => setModal({ kind: "delete", residence: r })}
           >
-            <Icon name="trash" />
+            <Icon name="trash" size={16} />
           </button>
         ) : (
           <button
             type="button"
-            className="icon-btn icon-btn-danger"
+            className="icon-btn icon-btn-bare icon-btn-danger"
             aria-label={`${t.leave} — ${r.name}`}
             title={t.leaveRowTitle}
             onClick={() => setModal({ kind: "leave", residence: r })}
           >
-            <Icon name="logout" />
+            <Icon name="logout" size={16} />
           </button>
         )}
+        {!r.archived && (
+          <Link href={`/residences/${r.slug}`} className="btn btn-ghost btn-sm ml-1.5">
+            {t.open}
+            <Icon name="chevronRight" size={14} />
+          </Link>
+        )}
       </div>
-    </article>
+    </div>
   );
-  const rated = active.filter((r) => r.collectionRate !== null);
-  const avgRate = rated.length
-    ? Math.round(rated.reduce((n, r) => n + (r.collectionRate ?? 0), 0) / rated.length)
-    : null;
 
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-2">
-          <span className="eyebrow">{t.residencesArea}</span>
-          <h1 className="display text-[40px] md:text-[44px]">{interpolate(t.greeting, { name: firstName })}</h1>
-          <p className="text-[15px] text-muted">{t.residencesIntro}</p>
+        <div className="flex flex-col gap-1">
+          <h1 className="h-page">{interpolate(t.greeting, { name: firstName })}</h1>
+          <p className="text-[13.5px] text-muted">{t.residencesIntro}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className="btn btn-ghost btn-lg btn-icon-sm"
+            className="btn btn-ghost btn-icon-sm"
             aria-label={t.importResidence}
             title={t.importTitle}
             onClick={() => setModal({ kind: "import" })}
@@ -207,25 +174,13 @@ export function HomeView({ residences, firstName }: { residences: ResidenceCardV
             <Icon name="upload" />
             <span className="btn-label-sm-hide">{t.importResidence}</span>
           </button>
-          <button type="button" className="btn btn-primary btn-lg" onClick={() => setModal({ kind: "create" })}>
+          <button type="button" className="btn btn-primary" onClick={() => setModal({ kind: "create" })}>
             <Icon name="plus" strokeWidth={2.2} />
             {t.newResidence}
           </button>
         </div>
       </div>
 
-      {residences.length > 0 && (
-        <section className="card ledger" aria-label={t.yourResidences}>
-          <StatCell
-            label={t.activeResidences}
-            value={String(active.length)}
-            note={archived.length ? interpolate(t.archivedCount, { count: archived.length }) : undefined}
-          />
-          <StatCell label={t.totalLots} value={String(active.reduce((n, r) => n + r.lotCount, 0))} />
-          <StatCell label={t.openCycles} value={String(active.filter((r) => r.cycleIsOpen).length)} />
-          <StatCell label={t.avgRate} value={avgRate === null ? "—" : `${avgRate} %`} valueClass="text-pos" />
-        </section>
-      )}
 
       <div className="toolbar">
         <SearchField value={query} onChange={setQuery} placeholder={t.searchResidences} />
@@ -247,22 +202,24 @@ export function HomeView({ residences, firstName }: { residences: ResidenceCardV
           {(created.length > 0 || filter === "active") && (
             <SectionTitle title={t.createdResidences} count={created.length} />
           )}
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
-            {created.map((r) => card(r))}
+          <section className="card overflow-hidden">
+            {created.map((r) => row(r))}
             {filter === "active" && !q && (
-              <button type="button" className="add-card" onClick={() => setModal({ kind: "create" })}>
-                <span className="tile-icon">
-                  <Icon name="plus" size={22} />
+              <button type="button" className="res-add" onClick={() => setModal({ kind: "create" })}>
+                <span className="res-add-icon">
+                  <Icon name="plus" size={16} />
                 </span>
-                <span className="text-[15px] font-bold text-ink">{t.addResidenceCard}</span>
-                <span className="text-[13px]">{active.length ? t.addResidenceText : t.emptyActiveText}</span>
+                <span className="flex flex-col text-left">
+                  <span className="text-[14px] font-medium text-ink">{t.addResidenceCard}</span>
+                  <span className="text-[13px] text-muted">{active.length ? t.addResidenceText : t.emptyActiveText}</span>
+                </span>
               </button>
             )}
-          </div>
+          </section>
           {shared.length > 0 && (
             <>
               <SectionTitle title={t.sharedResidences} count={shared.length} hint={t.sharedResidencesHint} />
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">{shared.map((r) => card(r))}</div>
+              <section className="card overflow-hidden">{shared.map((r) => row(r))}</section>
             </>
           )}
         </>
@@ -282,7 +239,7 @@ export function HomeView({ residences, firstName }: { residences: ResidenceCardV
 /** A heading over one group of residence cards. */
 function SectionTitle({ title, count, hint }: { title: string; count: number; hint?: string }) {
   return (
-    <div className="-mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+    <div className="-mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <h2 className="h-card">{title}</h2>
       <span className="tab-count ml-0">{count}</span>
       {hint && <span className="text-[13px] text-muted">{hint}</span>}

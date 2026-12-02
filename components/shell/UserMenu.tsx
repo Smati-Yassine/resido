@@ -1,28 +1,17 @@
 "use client";
 
-import { useState } from "react";
 import { usePopover } from "@/components/ui/usePopover";
 import { Icon } from "@/components/ui/Icon";
 import { useI18n } from "@/components/ui/I18nProvider";
 import { initials } from "@/lib/format";
-import type { Theme } from "@/lib/i18n/server";
 import { useSignOut } from "./useSignOut";
-import { AccountSettingsModal, type ExportableResidence } from "./AccountSettingsModal";
+import Link from "next/link";
 
 /** The user's name in the top bar; opens account Settings and Sign out. */
-export function UserMenu({
-  user,
-  theme,
-  residences,
-}: {
-  user: { name: string; email: string };
-  theme: Theme;
-  residences: ExportableResidence[];
-}) {
+export function UserMenu({ user }: { user: { name: string; email: string } }) {
   const { t } = useI18n();
   const { run: signOut, pending } = useSignOut();
   const { open, toggle, close, ref } = usePopover();
-  const [settings, setSettings] = useState(false);
 
   return (
     <div ref={ref} className="relative">
@@ -51,18 +40,10 @@ export function UserMenu({
             <span className="truncate text-xs text-muted">{user.email}</span>
           </div>
           <div className="divider mx-1 mb-1" />
-          <button
-            type="button"
-            role="menuitem"
-            className="menu-item justify-start py-2.5 text-sm font-semibold"
-            onClick={() => {
-              close();
-              setSettings(true);
-            }}
-          >
+          <Link href="/account" role="menuitem" className="menu-item justify-start py-2.5 text-sm font-semibold" onClick={close}>
             <Icon name="user" size={16} />
             {t.accountSettings}
-          </button>
+          </Link>
           <button
             type="button"
             role="menuitem"
@@ -74,15 +55,6 @@ export function UserMenu({
             {t.signOut}
           </button>
         </div>
-      )}
-      {settings && (
-        <AccountSettingsModal
-          user={user}
-          theme={theme}
-
-          residences={residences}
-          onClose={() => setSettings(false)}
-        />
       )}
     </div>
   );

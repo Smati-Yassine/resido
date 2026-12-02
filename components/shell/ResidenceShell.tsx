@@ -25,6 +25,8 @@ export function ResidenceShell({
   unpaidCount,
   switchers,
   userMenu,
+  sideContext,
+  sideAccount,
   children,
 }: {
   /** `/residences/<slug>` — every link inside the residence starts with it. */
@@ -32,8 +34,12 @@ export function ResidenceShell({
   initialCollapsed: boolean;
   lotCount: number;
   unpaidCount: number;
+  /** The phone's top bar: residence and cycle switchers, and the account menu. */
   switchers: React.ReactNode;
   userMenu: React.ReactNode;
+  /** The sidebar's versions of the same (SideContext.tsx). */
+  sideContext: React.ReactNode;
+  sideAccount: React.ReactNode;
   children: React.ReactNode;
 }) {
   const { t } = useI18n();
@@ -70,8 +76,8 @@ export function ResidenceShell({
             >
               <Icon name={collapsed ? "chevronRight" : "chevronLeft"} size={13} strokeWidth={2.25} />
             </button>
-            <div className="side-context">{switchers}</div>
-            <SideNav lotCount={lotCount} unpaidCount={unpaidCount} footer={<div className="side-user">{userMenu}</div>} />
+            <div className="side-context">{sideContext}</div>
+            <SideNav lotCount={lotCount} unpaidCount={unpaidCount} footer={sideAccount} />
           </aside>
           <main className="scroll shell-main flex-col">{children}</main>
         </div>

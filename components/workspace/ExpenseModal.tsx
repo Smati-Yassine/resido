@@ -8,6 +8,7 @@ import { useActionToast } from "@/components/ui/useActionToast";
 import { recordExpenseAction } from "@/lib/actions/workspace";
 import { toInputAmount, todayIso } from "@/lib/format";
 import { useCurrency } from "@/components/ui/CurrencyProvider";
+import { interpolate } from "@/lib/i18n/dictionaries";
 import { ModalButton } from "./ModalButton";
 import { ModalActions } from "./ModalActions";
 import { ViewedCycleField } from "@/components/shell/ViewedCycle";
@@ -48,7 +49,7 @@ export function ExpenseModal({
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const { code } = useCurrency();
+  const { code, symbol } = useCurrency();
   // One key per opened form: a double submit records the expense once.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [onSubmit, pending] = useActionToast(recordExpenseAction, onClose);
@@ -68,7 +69,7 @@ export function ExpenseModal({
           />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label={t.amount}>
+          <Field label={interpolate(t.amount, { cur: symbol })}>
             <MoneyInput
               name="amount"
               defaultValue={expense ? toInputAmount(expense.amountMillimes, code) : undefined}
